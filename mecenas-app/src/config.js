@@ -53,6 +53,7 @@ module.exports = {
   DONATION_LINKS: (() => { try { return JSON.parse(env.DONATION_LINKS || '{"PayPal or card":"https://www.paypal.com/ncp/payment/LJU8TJSM6JJEA"}'); } catch (e) { return {}; } })(),
   // Dirección BTC para donar (única opción cripto). Se agrega como enlace bitcoin: con copia de la dirección.
   DONATION_BTC_ADDRESS: env.DONATION_BTC_ADDRESS || "",
+  DONATION_ETH_ADDRESS: env.DONATION_ETH_ADDRESS || "", // red Ethereum (ERC-20)
   OPERATOR_NAME: env.OPERATOR_NAME || "Luxeloot", // empresa que opera Mecenas (se muestra en la portada y en los enlaces)
   POOL_FEE_RATE: num(env.POOL_FEE_RATE, 0.10), // 10 % de lo que genera el fondo
   POOL_FEE_PAYPAL: env.POOL_FEE_PAYPAL || "", // cuenta PayPal que recibe ese 10 %

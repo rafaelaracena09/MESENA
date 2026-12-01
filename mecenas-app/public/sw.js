@@ -1,6 +1,6 @@
 // Service worker mínimo: guarda la interfaz para que la app abra rápido e instalable.
-const CACHE = "mecenas-v4";
-const SHELL = ["/", "/styles.css?v=4", "/app.js?v=4", "/i18n.js?v=4", "/icon.svg", "/manifest.webmanifest"];
+const CACHE = "mecenas-v5";
+const SHELL = ["/", "/styles.css?v=5", "/app.js?v=5", "/i18n.js?v=5", "/icon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))));
 self.addEventListener("fetch", (e) => {

@@ -360,13 +360,14 @@ async function loadFund() {
   const links = Object.entries(S.cfg.donationLinks || {});
   const useLinks = links.length > 0;
   const nets = useLinks ? links.map(([n]) => n) : Object.keys(S.cfg.donationWallets || {});
-  $("dLinks").innerHTML = links.map(([n, u]) => u.startsWith("bitcoin:")
+  const cryptoAddr = (u) => (/^(bitcoin|ethereum):/.test(u) ? u.replace(/^\w+:/, "") : "");
+  $("dLinks").innerHTML = links.map(([n, u]) => cryptoAddr(u)
     ? `<div class="btcbox"><a class="btn" href="${esc(u)}">${esc(t("fund.donateWith", { m: n }))}</a>
-        <p class="fine" style="margin:0">${esc(t("fund.btcNote"))}</p>
-        <div class="addr"><code dir="ltr">${esc(u.slice(8))}</code><button class="btn sm ghost" type="button" data-copy="${esc(u.slice(8))}">${esc(t("copy"))}</button></div></div>`
+        <p class="fine" style="margin:0">${esc(t(u.startsWith("ethereum:") ? "fund.ethNote" : "fund.btcNote"))}</p>
+        <div class="addr"><code dir="ltr">${esc(cryptoAddr(u))}</code><button class="btn sm ghost" type="button" data-copy="${esc(cryptoAddr(u))}">${esc(t("copy"))}</button></div></div>`
     : `<a class="btn yel" href="${esc(u)}" target="_blank" rel="noopener">${esc(t("fund.donateWith", { m: n }))}</a>`).join("");
   $("dLinks").querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => (b.textContent = t("copied"))).catch(() => {})));
-  const syncUnit = () => { const btc = /bitcoin|btc/i.test($("dNet").value); $("dUnit").hidden = !btc; if (!btc) $("dUnit").value = "USD"; };
+  const syncUnit = () => { const v = $("dNet").value, c = /bitcoin|btc/i.test(v) ? "BTC" : /ethereum|eth/i.test(v) ? "ETH" : ""; $("dUnit").innerHTML = `<option>USD</option>${c ? `<option>${c}</option>` : ""}`; $("dUnit").value = c || "USD"; $("dUnit").hidden = !c; };
   $("dNet").addEventListener("change", syncUnit);
   $("dRegTitle").hidden = $("dRegNote").hidden = !useLinks;
   $("dAddrBox").hidden = useLinks;
@@ -384,7 +385,7 @@ async function loadFund() {
   const { donations } = await api("/api/donations/mine");
   $("dMine").innerHTML = donations.length ? donations.map(donItem).join("") : `<p class="fine">${esc(t("fund.none"))}</p>`;
 }
-const donItem = (d) => `<div class="item"><b>${d.amount_btc ? esc(d.amount_btc + " BTC") : esc(usd(d.amount_cents)) + " " + esc(coinOf(d.network))}</b><span class="r">${stTag(d.status)}</span>
+const donItem = (d) => `<div class="item"><b>${d.amount_btc ? esc(/[A-Z]/.test(d.amount_btc) ? d.amount_btc : d.amount_btc + " BTC") : esc(usd(d.amount_cents)) + " " + esc(coinOf(d.network))}</b><span class="r">${stTag(d.status)}</span>
   <span class="full fine" dir="ltr" style="overflow-wrap:anywhere">${esc(d.network)} · ${esc(String(d.tx_hash).slice(0, 20))}</span>
   <span class="full fine">${esc(fdate(d.created_at, true))}${d.distribution_year ? " · " + esc(t("fund.sharedIn", { y: d.distribution_year })) : ""}${d.review_notes ? " · " + esc(d.review_notes) : ""}</span></div>`;
 function showAddr() { const a = (S.cfg.donationWallets || {})[$("dNet").value] || ""; $("dAddr").textContent = a; $("dCopy").textContent = t("copy"); }
@@ -554,7 +555,7 @@ async function adminDonations(body) {
   const st = S.adminDonStatus;
   const { donations } = await api("/api/admin/donations?status=" + st);
   body.innerHTML = chips(DON_ST, st, "data-ds") + (donations.length ? donations.map((d) => `<div class="item" data-id="${esc(d.id)}">
-    <b>${esc(d.donor_name)}${d.anonymous ? ` <span class="tag">${esc(t("admin.anon"))}</span>` : ""}</b><b class="r">${d.amount_btc ? esc(d.amount_btc + " BTC") : esc(usd(d.amount_cents)) + " " + esc(coinOf(d.network))}</b>
+    <b>${esc(d.donor_name)}${d.anonymous ? ` <span class="tag">${esc(t("admin.anon"))}</span>` : ""}</b><b class="r">${d.amount_btc ? esc(/[A-Z]/.test(d.amount_btc) ? d.amount_btc : d.amount_btc + " BTC") : esc(usd(d.amount_cents)) + " " + esc(coinOf(d.network))}</b>
     <span class="full fine">${esc(d.donor_email)} · ${esc(fdate(d.created_at, true))}</span>
     <span class="full fine" dir="ltr" style="overflow-wrap:anywhere">${esc(d.network)} → ${esc(d.address)}</span>
     <span class="full" dir="ltr" style="overflow-wrap:anywhere">TX ${esc(d.tx_hash)}</span>

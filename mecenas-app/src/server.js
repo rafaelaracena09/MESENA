@@ -14,6 +14,7 @@ const { quote, METHODS } = require("./fees");
 const paypal = require("./paypal");
 const pool = require("./pool");
 if (C.DONATION_BTC_ADDRESS) C.DONATION_LINKS["Bitcoin (BTC)"] = "bitcoin:" + C.DONATION_BTC_ADDRESS;
+if (C.DONATION_ETH_ADDRESS) C.DONATION_LINKS["Ethereum (ETH)"] = "ethereum:" + C.DONATION_ETH_ADDRESS;
 
 const app = express();
 const uid = () => crypto.randomUUID();
@@ -197,17 +198,17 @@ app.post("/api/donations", auth, (req, res) => {
   const viaLink = !!C.DONATION_LINKS[network];
   if (!viaLink && (Object.keys(C.DONATION_LINKS).length || !C.DONATION_WALLETS[network])) return fail(res, "invalid_network");
   // En BTC se acepta cualquier monto; el administrador fija el valor en USD al confirmar.
-  const isBtc = unit === "BTC";
+  const isBtc = unit === "BTC" || unit === "ETH"; // cripto: cualquier monto, el USD se fija al confirmar
   const btc = isBtc ? Number(amount) : 0;
   if (isBtc && !(btc > 0 && btc < 100)) return fail(res, "invalid_fields");
   const cents = isBtc ? Math.max(1, Math.round(Number(usdEstimate || 0) * 100)) : Math.round(Number(amount) * 100);
   if (!isBtc && !(cents >= C.MIN_DONATION_CENTS)) return fail(res, "amount_too_low");
   const tx = String(txHash || "").trim();
-  if (!(viaLink ? /^[A-Za-z0-9-]{6,120}$/ : /^[A-Za-z0-9]{20,120}$/).test(tx)) return fail(res, "invalid_tx");
+  if (!(viaLink ? /^(0x)?[A-Za-z0-9-]{6,120}$/ : /^[A-Za-z0-9]{20,120}$/).test(tx)) return fail(res, "invalid_tx");
   if (db.prepare("SELECT 1 FROM donations WHERE tx_hash=?").get(tx)) return fail(res, "tx_used", 409);
   const id = uid();
   db.prepare("INSERT INTO donations (id,user_id,network,amount_cents,amount_btc,tx_hash,message,anonymous) VALUES (?,?,?,?,?,?,?,?)")
-    .run(id, req.user.id, network, cents, isBtc ? String(btc) : "", tx, String(message || "").trim().slice(0, 200), anonymous ? 1 : 0);
+    .run(id, req.user.id, network, cents, isBtc ? `${btc} ${unit}` : "", tx, String(message || "").trim().slice(0, 200), anonymous ? 1 : 0);
   res.json({ id });
 });
 app.get("/api/donations/mine", auth, (req, res) => {
