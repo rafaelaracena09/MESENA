@@ -43,6 +43,17 @@ module.exports = {
   CRYPTO_RESERVE_MINUTES: num(env.CRYPTO_RESERVE_MINUTES, 60),
   USD_TO_SAR: num(env.USD_TO_SAR, 3.75),
 
+  // Administradores: correos separados por coma. Si está vacío, el primer usuario registrado es administrador.
+  ADMIN_EMAILS: String(env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+
+  // Fondo anual de donaciones en cripto
+  // Billeteras para donaciones (JSON como CRYPTO_WALLETS). Si no se define, usa CRYPTO_WALLETS.
+  DONATION_WALLETS: (() => { try { return JSON.parse(env.DONATION_WALLETS || env.CRYPTO_WALLETS || "{}"); } catch (e) { return {}; } })(),
+  POOL_FEE_RATE: num(env.POOL_FEE_RATE, 0.10), // 10 % de lo que genera el fondo
+  POOL_FEE_PAYPAL: env.POOL_FEE_PAYPAL || "", // cuenta PayPal que recibe ese 10 %
+  POOL_DISTRIBUTION_DATE: env.POOL_DISTRIBUTION_DATE || "12-15", // MM-DD, una vez al año
+  MIN_DONATION_CENTS: num(env.MIN_DONATION_CENTS, 100),
+
   MAX_BILL_CENTS: num(env.MAX_BILL_CENTS, 100000), // US$1,000 por factura
   RESERVE_MINUTES: num(env.RESERVE_MINUTES, 15),
   MAX_UPLOAD_MB: num(env.MAX_UPLOAD_MB, 5),

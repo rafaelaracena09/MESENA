@@ -87,6 +87,74 @@ const jar = () => { let c = ""; return async (path, opts = {}) => {
   const sum = (await adm("/api/admin/summary")).body;
   assert.strictEqual(sum.payments.n, 2);
   assert.strictEqual(sum.payments.fees, 140 + 60);
+  // ---------- fondo anual de donaciones
+  const cfg = (await pat("/api/config")).body;
+  assert.ok(cfg.billTypes.includes("Medicine") && cfg.languages.includes("fr"));
+  assert.ok(cfg.donationWallets["USDT (TRON TRC-20)"]);
+  const dnet = "USDT (TRON TRC-20)";
+  assert.strictEqual((await pat("/api/donations", { json: { network: dnet, amount: "0.5", txHash: "b".repeat(64) } })).status, 400, "mínimo");
+  const d1 = await pat("/api/donations", { json: { network: dnet, amount: "500", txHash: "c".repeat(64), anonymous: true } });
+  assert.strictEqual(d1.status, 200, JSON.stringify(d1.body));
+  assert.strictEqual((await pat2("/api/donations", { json: { network: dnet, amount: "1", txHash: "c".repeat(64) } })).status, 409, "hash repetido");
+  const d2 = (await pat2("/api/donations", { json: { network: dnet, amount: "200", txHash: "d".repeat(64) } })).body.id;
+  const pendD = (await adm("/api/admin/donations")).body.donations;
+  assert.strictEqual(pendD.length, 2);
+  await adm(`/api/admin/donations/${d1.body.id}`, { json: { confirm: true } });
+  await adm(`/api/admin/donations/${d2}`, { json: { confirm: true, amount: "190" } }); // llegó menos en la cadena
+
+  // tres facturas verificadas con distinta necesidad
+  const mk = async (type, amount, need, due) => {
+    const f = new FormData();
+    Object.entries({ bill_type: type, amount, issuer: "X" + amount, due_date: due, account_ref: "ACC" + amount, household_size: "4" }).forEach(([k, v]) => f.append(k, v));
+    f.append("file", new Blob([Buffer.from("89504e470d0a1a0a", "hex")], { type: "image/png" }), "b.png");
+    const id = (await req("/api/bills", { method: "POST", body: f })).body.id;
+    await adm(`/api/admin/bills/${id}/review`, { json: { approve: true, needLevel: need } });
+    return id;
+  };
+  const urgent = await mk("Medicine", "400", 5, "2026-12-30");
+  const mid = await mk("Rent", "300", 3, "2026-12-10");
+  const small = await mk("Gas", "150", 2, "2026-12-05");
+  assert.strictEqual((await req("/api/bills", { method: "POST", body: (() => { const f = new FormData(); f.append("bill_type", "Yacht"); return f; })() })).status, 400);
+
+  // fondo: 690 confirmados, 10 % = 69, disponible 621 → paga 400 (urgente) y 150; 300 no cabe; sobran 71
+  const pv = (await adm("/api/admin/pool")).body;
+  assert.strictEqual(pv.cycle.donations_cents, 69000);
+  assert.strictEqual(pv.cycle.fee_cents, 6900);
+  assert.strictEqual(pv.cycle.available_cents, 62100);
+  assert.deepStrictEqual(pv.preview.bills.map((b) => b.id), [urgent, small]);
+  assert.strictEqual(pv.preview.carry_out_cents, 7100);
+  const year = pv.cycle.next.year;
+  assert.strictEqual((await pat("/api/admin/pool/distribute", { json: { year, early: true } })).status, 403);
+  const dist = await adm("/api/admin/pool/distribute", { json: { year, early: true } });
+  assert.strictEqual(dist.status, 200, JSON.stringify(dist.body));
+  assert.strictEqual(dist.body.distribution.fee_cents, 6900);
+  assert.strictEqual((await adm("/api/admin/pool/distribute", { json: { year, early: true } })).status, 400, "el año ya cambió");
+  const after = (await adm("/api/admin/pool")).body;
+  assert.strictEqual(after.cycle.next.year, year + 1);
+  assert.strictEqual(after.cycle.carry_in_cents, 7100);
+  assert.strictEqual(after.cycle.donations_cents, 0);
+  assert.strictEqual((await adm(`/api/admin/distributions/${dist.body.distribution.id}/fee`, { json: { reference: "PP-123" } })).status, 200);
+  const mineBills = (await req("/api/bills/mine")).body.bills;
+  assert.strictEqual(mineBills.find((b) => b.id === urgent).paid_via, "pool");
+  assert.strictEqual(mineBills.find((b) => b.id === mid).status, "verified");
+  const myDon = (await pat("/api/donations/mine")).body.donations;
+  assert.strictEqual(myDon[0].distribution_year, year);
+
+  // perfil y cifras públicas
+  const prof = await pat("/api/profile", { method: "PUT", json: { name: "Khalid A", city: "Riyadh", country: "SA", bio: "Helping", lang: "ar", role: "patron" } });
+  assert.strictEqual(prof.body.user.role, "patron");
+  assert.strictEqual(prof.body.stats.donated_cents, 50000);
+  assert.strictEqual((await pat("/api/profile/password", { json: { current: "nope", next: "newpass123" } })).status, 401);
+  assert.strictEqual((await pat("/api/profile/password", { json: { current: "secret123", next: "newpass123" } })).status, 200);
+  const stats = (await jar()("/api/stats")).body;
+  assert.strictEqual(stats.bills_paid, 4);
+  assert.strictEqual(stats.pool_cents, 7100);
+  assert.strictEqual((await adm("/api/admin/users")).body.users.length, 4);
+  const sm = (await adm("/api/admin/summary")).body;
+  assert.strictEqual(sm.pool.fees_sent_cents, 6900);
+  assert.strictEqual(sm.payments.n, 2, "el resumen de comisiones no cuenta los pagos del fondo");
+
+  console.log("OK: fondo de donaciones, reparto por necesidad con 10 %, perfil, cifras públicas y usuarios.");
   console.log("OK: registro, verificación, feed, reserva, PayPal simulado, pago al emisor, cripto y resumen.");
   console.log("Comisiones cobradas:", sum.payments.fees / 100, "USD");
   srv.close(); process.exit(0);

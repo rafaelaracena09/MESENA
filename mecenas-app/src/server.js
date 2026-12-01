@@ -12,6 +12,7 @@ const C = require("./config");
 const db = require("./db");
 const { quote, METHODS } = require("./fees");
 const paypal = require("./paypal");
+const pool = require("./pool");
 
 const app = express();
 const uid = () => crypto.randomUUID();
@@ -68,7 +69,10 @@ app.use(express.static(path.join(__dirname, "..", "public"), { maxAge: "1h" }));
 
 // ---------- utilidades
 const fail = (res, code, status = 400) => res.status(status).json({ error: code });
-const me = (req) => (req.session?.uid ? db.prepare("SELECT id,name,email,city,is_admin FROM users WHERE id=?").get(req.session.uid) : null);
+const USER_COLS = "id,name,email,city,country,phone,bio,lang,role,anon_default,is_admin,created_at";
+const me = (req) => (req.session?.uid ? db.prepare(`SELECT ${USER_COLS} FROM users WHERE id=?`).get(req.session.uid) : null);
+const ROLES = ["patron", "requester", "both"];
+const LANGS = ["en", "ar", "pt", "fr"];
 const auth = (req, res, next) => { const u = me(req); if (!u) return fail(res, "auth_required", 401); req.user = u; next(); };
 const admin = (req, res, next) => { const u = me(req); if (!u?.is_admin) return fail(res, "forbidden", 403); req.user = u; next(); };
 const shortName = (n) => { const p = String(n).trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0]}.` : p[0]; };
@@ -81,7 +85,7 @@ const releaseExpired = () => {
 const publicBill = (b) => ({
   id: b.id, name: shortName(b.owner_name), city: b.owner_city, type: b.bill_type, issuer: b.issuer,
   account: b.account_ref.replace(/.(?=.{4})/g, "•"), amount_cents: b.amount_cents, due_date: b.due_date,
-  message: b.message, has_sample: !!b.sample_path,
+  message: b.message, has_sample: !!b.sample_path, need_level: b.need_level, household_size: b.household_size,
 });
 
 const upload = multer({
@@ -102,20 +106,28 @@ app.get("/api/config", (req, res) => res.json({
   cryptoNetworks: Object.keys(C.CRYPTO_WALLETS),
   usdToSar: C.USD_TO_SAR,
   maxBillCents: C.MAX_BILL_CENTS,
+  billTypes: pool.BILL_TYPES,
+  donationWallets: C.DONATION_WALLETS,
+  poolFeeRate: C.POOL_FEE_RATE,
+  minDonationCents: C.MIN_DONATION_CENTS,
+  nextDistribution: pool.nextDistribution(),
+  languages: LANGS,
   methods: Object.fromEntries(Object.entries(METHODS).filter(([k]) => k === "usd" || Object.keys(C.CRYPTO_WALLETS).length).map(([k, v]) => [k, v.label])),
 }));
 
 // ---------- cuentas
 const authLimit = rateLimit({ windowMs: 15 * 60000, limit: 30, standardHeaders: true, legacyHeaders: false });
 app.post("/api/auth/register", authLimit, (req, res) => {
-  const { name, email, password, city } = req.body || {};
+  const { name, email, password, city, country, role, lang } = req.body || {};
   if (!name || !email || !password || String(password).length < 8 || !/^\S+@\S+\.\S+$/.test(email)) return fail(res, "invalid_fields");
   const e = String(email).trim().toLowerCase();
   if (db.prepare("SELECT 1 FROM users WHERE email=?").get(e)) return fail(res, "email_taken", 409);
   const id = uid();
-  const first = db.prepare("SELECT COUNT(*) n FROM users").get().n === 0; // el primer usuario es administrador
-  db.prepare("INSERT INTO users (id,name,email,city,pass_hash,is_admin) VALUES (?,?,?,?,?,?)")
-    .run(id, String(name).trim().slice(0, 80), e, String(city || "").trim().slice(0, 80), bcrypt.hashSync(String(password), 10), first ? 1 : 0);
+  // Con ADMIN_EMAILS definido, solo esos correos son administradores; si no, el primer usuario registrado.
+  const isAdmin = C.ADMIN_EMAILS.length ? C.ADMIN_EMAILS.includes(e) : db.prepare("SELECT COUNT(*) n FROM users").get().n === 0;
+  db.prepare("INSERT INTO users (id,name,email,city,country,role,lang,pass_hash,is_admin) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(id, String(name).trim().slice(0, 80), e, String(city || "").trim().slice(0, 80), String(country || "").trim().slice(0, 60),
+      ROLES.includes(role) ? role : "both", LANGS.includes(lang) ? lang : "", bcrypt.hashSync(String(password), 10), isAdmin ? 1 : 0);
   req.session.uid = id;
   res.json({ user: me(req) });
 });
@@ -123,11 +135,74 @@ app.post("/api/auth/login", authLimit, (req, res) => {
   const { email, password } = req.body || {};
   const u = db.prepare("SELECT * FROM users WHERE email=?").get(String(email || "").trim().toLowerCase());
   if (!u || !bcrypt.compareSync(String(password || ""), u.pass_hash)) return fail(res, "bad_credentials", 401);
+  if (C.ADMIN_EMAILS.includes(u.email) && !u.is_admin) db.prepare("UPDATE users SET is_admin=1 WHERE id=?").run(u.id);
   req.session.uid = u.id;
   res.json({ user: me(req) });
 });
 app.post("/api/auth/logout", (req, res) => { req.session = null; res.json({ ok: true }); });
 app.get("/api/me", (req, res) => res.json({ user: me(req) }));
+
+// ---------- perfil
+const profileStats = (id) => ({
+  bills_posted: db.prepare("SELECT COUNT(*) n FROM bills WHERE user_id=?").get(id).n,
+  bills_helped: db.prepare("SELECT COUNT(*) n FROM bills WHERE user_id=? AND status IN ('funded','paid_to_issuer')").get(id).n,
+  received_cents: db.prepare("SELECT COALESCE(SUM(amount_cents),0) c FROM bills WHERE user_id=? AND status IN ('funded','paid_to_issuer')").get(id).c,
+  paid_count: db.prepare("SELECT COUNT(*) n FROM payments WHERE payer_id=? AND status='captured' AND method<>'pool'").get(id).n,
+  paid_cents: db.prepare("SELECT COALESCE(SUM(bill_cents),0) c FROM payments WHERE payer_id=? AND status='captured' AND method<>'pool'").get(id).c,
+  donated_count: db.prepare("SELECT COUNT(*) n FROM donations WHERE user_id=? AND status='confirmed'").get(id).n,
+  donated_cents: db.prepare("SELECT COALESCE(SUM(amount_cents),0) c FROM donations WHERE user_id=? AND status='confirmed'").get(id).c,
+});
+app.get("/api/profile", auth, (req, res) => res.json({ user: req.user, stats: profileStats(req.user.id) }));
+app.put("/api/profile", auth, (req, res) => {
+  const b = req.body || {};
+  const name = String(b.name ?? req.user.name).trim();
+  if (!name) return fail(res, "invalid_fields");
+  db.prepare("UPDATE users SET name=?, city=?, country=?, phone=?, bio=?, lang=?, role=?, anon_default=? WHERE id=?").run(
+    name.slice(0, 80), String(b.city ?? "").trim().slice(0, 80), String(b.country ?? "").trim().slice(0, 60),
+    String(b.phone ?? "").trim().slice(0, 30), String(b.bio ?? "").trim().slice(0, 400),
+    LANGS.includes(b.lang) ? b.lang : "", ROLES.includes(b.role) ? b.role : "both", b.anon_default ? 1 : 0, req.user.id);
+  res.json({ user: me(req), stats: profileStats(req.user.id) });
+});
+app.post("/api/profile/password", auth, authLimit, (req, res) => {
+  const { current, next } = req.body || {};
+  const u = db.prepare("SELECT pass_hash FROM users WHERE id=?").get(req.user.id);
+  if (!bcrypt.compareSync(String(current || ""), u.pass_hash)) return fail(res, "bad_credentials", 401);
+  if (String(next || "").length < 8) return fail(res, "invalid_fields");
+  db.prepare("UPDATE users SET pass_hash=? WHERE id=?").run(bcrypt.hashSync(String(next), 10), req.user.id);
+  res.json({ ok: true });
+});
+
+// ---------- cifras públicas para la portada
+app.get("/api/stats", (req, res) => {
+  const paid = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(amount_cents),0) c FROM bills WHERE status IN ('funded','paid_to_issuer')").get();
+  const c = pool.cycle();
+  res.json({
+    bills_paid: paid.n, paid_cents: paid.c,
+    live_bills: db.prepare("SELECT COUNT(*) n FROM bills WHERE status='verified'").get().n,
+    patrons: db.prepare("SELECT COUNT(DISTINCT payer_id) n FROM payments WHERE status='captured' AND method<>'pool'").get().n + c.donors,
+    pool_cents: c.donations_cents + c.carry_in_cents, pool_donors: c.donors, pool_fee_rate: c.fee_rate, next_distribution: c.next,
+  });
+});
+
+// ---------- donaciones al fondo anual
+app.post("/api/donations", auth, (req, res) => {
+  const { network, amount, txHash, message, anonymous } = req.body || {};
+  if (!C.DONATION_WALLETS[network]) return fail(res, "invalid_network");
+  const cents = Math.round(Number(amount) * 100);
+  if (!(cents >= C.MIN_DONATION_CENTS)) return fail(res, "amount_too_low");
+  const tx = String(txHash || "").trim();
+  if (!/^[A-Za-z0-9]{20,120}$/.test(tx)) return fail(res, "invalid_tx");
+  if (db.prepare("SELECT 1 FROM donations WHERE tx_hash=?").get(tx)) return fail(res, "tx_used", 409);
+  const id = uid();
+  db.prepare("INSERT INTO donations (id,user_id,network,amount_cents,tx_hash,message,anonymous) VALUES (?,?,?,?,?,?,?)")
+    .run(id, req.user.id, network, cents, tx, String(message || "").trim().slice(0, 200), anonymous ? 1 : 0);
+  res.json({ id });
+});
+app.get("/api/donations/mine", auth, (req, res) => {
+  const rows = db.prepare(`SELECT d.id,d.network,d.amount_cents,d.tx_hash,d.status,d.anonymous,d.created_at,d.review_notes,x.year distribution_year
+    FROM donations d LEFT JOIN distributions x ON x.id=d.distribution_id WHERE d.user_id=? ORDER BY d.created_at DESC`).all(req.user.id);
+  res.json({ donations: rows });
+});
 
 // ---------- feed y facturas
 app.get("/api/feed", auth, (req, res) => {
@@ -142,18 +217,20 @@ app.post("/api/bills", auth, (req, res) => upload.single("file")(req, res, (err)
   if (err) return fail(res, err.code === "LIMIT_FILE_SIZE" ? "file_too_large" : "upload_failed");
   const f = req.file, b = req.body || {};
   const cents = Math.round(Number(b.amount) * 100);
-  const bad = !f || !b.bill_type || !b.issuer || !b.account_ref || !b.due_date || !(cents > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(b.due_date);
+  const bad = !f || !pool.BILL_TYPES.includes(b.bill_type) || !b.issuer || !b.account_ref || !b.due_date || !(cents > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(b.due_date);
   if (bad) { if (f) fs.unlink(f.path, () => {}); return fail(res, f ? "invalid_fields" : "file_required"); }
   if (cents > C.MAX_BILL_CENTS) { fs.unlink(f.path, () => {}); return fail(res, "amount_too_high"); }
   const id = uid();
-  db.prepare(`INSERT INTO bills (id,user_id,bill_type,issuer,account_ref,amount_cents,due_date,message,file_path,file_mime)
-    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, req.user.id, String(b.bill_type).slice(0, 40), String(b.issuer).slice(0, 80),
-    String(b.account_ref).slice(0, 60), cents, b.due_date, String(b.message || "").slice(0, 200), f.filename, f.mimetype);
+  const household = Math.max(0, Math.min(30, parseInt(b.household_size, 10) || 0));
+  db.prepare(`INSERT INTO bills (id,user_id,bill_type,issuer,account_ref,amount_cents,due_date,message,file_path,file_mime,household_size)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, req.user.id, b.bill_type, String(b.issuer).slice(0, 80),
+    String(b.account_ref).slice(0, 60), cents, b.due_date, String(b.message || "").slice(0, 200), f.filename, f.mimetype, household);
   res.json({ id });
 }));
 
 app.get("/api/bills/mine", auth, (req, res) => {
-  const rows = db.prepare("SELECT id,bill_type,issuer,account_ref,amount_cents,due_date,status,review_notes,issuer_payment_ref,created_at FROM bills WHERE user_id=? ORDER BY created_at DESC").all(req.user.id);
+  const rows = db.prepare(`SELECT b.id,b.bill_type,b.issuer,b.account_ref,b.amount_cents,b.due_date,b.status,b.review_notes,b.issuer_payment_ref,b.created_at,
+    (SELECT method FROM payments p WHERE p.bill_id=b.id AND p.status='captured' LIMIT 1) paid_via FROM bills b WHERE b.user_id=? ORDER BY b.created_at DESC`).all(req.user.id);
   res.json({ bills: rows });
 });
 
@@ -260,21 +337,42 @@ app.get("/api/payments/mine", auth, (req, res) => {
 });
 
 // ---------- administración
+const BILL_STATUSES = ["pending_review", "verified", "rejected", "funded", "paid_to_issuer"];
 app.get("/api/admin/bills", admin, (req, res) => {
   const st = String(req.query.status || "pending_review");
-  const rows = db.prepare(`SELECT b.*, u.name owner_name, u.email owner_email, u.city owner_city FROM bills b JOIN users u ON u.id=b.user_id
-    WHERE b.status=? ORDER BY b.created_at ASC LIMIT 200`).all(st);
+  const q = "%" + String(req.query.q || "").trim().slice(0, 60) + "%";
+  const rows = db.prepare(`SELECT b.*, u.name owner_name, u.email owner_email, u.city owner_city, u.country owner_country, u.phone owner_phone,
+    (SELECT method FROM payments p WHERE p.bill_id=b.id AND p.status='captured' LIMIT 1) paid_via
+    FROM bills b JOIN users u ON u.id=b.user_id
+    WHERE (?='all' OR b.status=?) AND (b.issuer LIKE ? OR u.name LIKE ? OR u.email LIKE ? OR b.account_ref LIKE ?)
+    ORDER BY ${st === "verified" ? "b.need_level DESC, b.due_date ASC" : "b.created_at ASC"} LIMIT 300`).all(st, st, q, q, q, q);
   res.json({ bills: rows.map(({ file_path, sample_path, ...r }) => ({ ...r, has_sample: !!sample_path })) });
 });
 app.post("/api/admin/bills/:id/review", admin, (req, res) => {
-  const { approve, notes, useOriginalAsSample } = req.body || {};
+  const { approve, notes, useOriginalAsSample, needLevel } = req.body || {};
   const b = db.prepare("SELECT * FROM bills WHERE id=? AND status IN ('pending_review','rejected')").get(req.params.id);
   if (!b) return fail(res, "not_found", 404);
   if (approve && useOriginalAsSample && b.file_mime.startsWith("image/")) {
     db.prepare("UPDATE bills SET sample_path=?, sample_mime=? WHERE id=?").run(b.file_path, b.file_mime, b.id);
   }
-  db.prepare("UPDATE bills SET status=?, review_notes=?, reviewed_by=?, reviewed_at=? WHERE id=?")
-    .run(approve ? "verified" : "rejected", String(notes || "").slice(0, 300), req.user.id, now(), b.id);
+  const need = Math.max(1, Math.min(5, parseInt(needLevel, 10) || b.need_level || 3));
+  db.prepare("UPDATE bills SET status=?, review_notes=?, reviewed_by=?, reviewed_at=?, need_level=? WHERE id=?")
+    .run(approve ? "verified" : "rejected", String(notes || "").slice(0, 300), req.user.id, now(), need, b.id);
+  res.json({ ok: true });
+});
+// cambiar el nivel de necesidad (afecta el orden del feed para el reparto del fondo)
+app.post("/api/admin/bills/:id/need", admin, (req, res) => {
+  const need = parseInt(req.body?.needLevel, 10);
+  if (!(need >= 1 && need <= 5)) return fail(res, "invalid_fields");
+  const r = db.prepare("UPDATE bills SET need_level=? WHERE id=?").run(need, req.params.id);
+  if (!r.changes) return fail(res, "not_found", 404);
+  res.json({ ok: true });
+});
+// retirar del feed una factura publicada (vuelve a verificación)
+app.post("/api/admin/bills/:id/unpublish", admin, (req, res) => {
+  const r = db.prepare("UPDATE bills SET status='pending_review', reserved_by=NULL, reserved_until=NULL, review_notes=? WHERE id=? AND status='verified'")
+    .run(String(req.body?.notes || "").slice(0, 300), req.params.id);
+  if (!r.changes) return fail(res, "not_found", 404);
   res.json({ ok: true });
 });
 app.post("/api/admin/bills/:id/sample", admin, (req, res) => upload.single("file")(req, res, (err) => {
@@ -306,9 +404,70 @@ app.post("/api/admin/payments/:id/crypto", admin, (req, res) => {
 });
 app.get("/api/admin/summary", admin, (req, res) => {
   const s = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(bill_cents),0) bills, COALESCE(SUM(fee_cents),0) fees, COALESCE(SUM(proc_cents),0) proc, COALESCE(SUM(total_cents),0) total
-    FROM payments WHERE status='captured'`).get();
+    FROM payments WHERE status='captured' AND method<>'pool'`).get();
   const c = Object.fromEntries(db.prepare("SELECT status, COUNT(*) n FROM bills GROUP BY status").all().map((r) => [r.status, r.n]));
-  res.json({ payments: s, bills: c });
+  const poolFees = db.prepare("SELECT COALESCE(SUM(fee_cents),0) total, COALESCE(SUM(CASE WHEN fee_status='sent' THEN fee_cents ELSE 0 END),0) sent FROM distributions").get();
+  const users = db.prepare("SELECT COUNT(*) n FROM users").get().n;
+  res.json({ payments: s, bills: c, pool: { ...pool.cycle(), fees_total_cents: poolFees.total, fees_sent_cents: poolFees.sent }, users });
+});
+
+// donaciones al fondo
+app.get("/api/admin/donations", admin, (req, res) => {
+  const st = String(req.query.status || "pending_confirmation");
+  const rows = db.prepare(`SELECT d.*, u.name donor_name, u.email donor_email, x.year distribution_year FROM donations d JOIN users u ON u.id=d.user_id
+    LEFT JOIN distributions x ON x.id=d.distribution_id WHERE (?='all' OR d.status=?) ORDER BY d.created_at ${st === "pending_confirmation" ? "ASC" : "DESC"} LIMIT 300`).all(st, st);
+  res.json({ donations: rows.map((r) => ({ ...r, address: C.DONATION_WALLETS[r.network] || "" })) });
+});
+app.post("/api/admin/donations/:id", admin, (req, res) => {
+  const ok = !!req.body?.confirm;
+  const cents = req.body?.amount !== undefined && req.body.amount !== "" ? Math.round(Number(req.body.amount) * 100) : null;
+  const d = db.prepare("SELECT * FROM donations WHERE id=? AND status='pending_confirmation'").get(req.params.id);
+  if (!d) return fail(res, "not_found", 404);
+  if (cents !== null && !(cents > 0)) return fail(res, "invalid_fields");
+  // el administrador puede corregir el monto al que realmente llegó en la cadena
+  db.prepare("UPDATE donations SET status=?, amount_cents=?, review_notes=?, confirmed_by=?, confirmed_at=? WHERE id=?")
+    .run(ok ? "confirmed" : "rejected", cents ?? d.amount_cents, String(req.body?.notes || "").slice(0, 300), req.user.id, now(), d.id);
+  res.json({ ok: true });
+});
+
+// fondo anual: estado, vista previa del reparto e historial
+app.get("/api/admin/pool", admin, (req, res) => {
+  const p = pool.plan();
+  const history = db.prepare("SELECT * FROM distributions ORDER BY year DESC").all();
+  res.json({
+    cycle: p.cycle, feePaypal: C.POOL_FEE_PAYPAL, candidates: p.candidates,
+    preview: { bills: p.picked.map((b) => ({ ...b, owner_name: shortName(b.owner_name) })), allocated_cents: p.allocated_cents, carry_out_cents: p.carry_out_cents },
+    history,
+  });
+});
+app.post("/api/admin/pool/distribute", admin, (req, res) => {
+  const p = pool.plan();
+  if (Number(req.body?.year) !== p.cycle.next.year) return fail(res, "invalid_fields");
+  if (!p.cycle.next.due && !req.body?.early) return fail(res, "not_due");
+  try {
+    res.json({ distribution: pool.distribute(req.user.id, { uid, now }) });
+  } catch (e) {
+    if (e.code === "already_distributed") return fail(res, "already_distributed", 409);
+    throw e;
+  }
+});
+app.post("/api/admin/distributions/:id/fee", admin, (req, res) => {
+  const ref = String(req.body?.reference || "").trim();
+  if (!ref) return fail(res, "invalid_fields");
+  const r = db.prepare("UPDATE distributions SET fee_status='sent', fee_reference=?, fee_sent_at=? WHERE id=? AND fee_status='pending'").run(ref.slice(0, 80), now(), req.params.id);
+  if (!r.changes) return fail(res, "not_found", 404);
+  res.json({ ok: true });
+});
+
+// usuarios
+app.get("/api/admin/users", admin, (req, res) => {
+  const q = "%" + String(req.query.q || "").trim().slice(0, 60) + "%";
+  const rows = db.prepare(`SELECT u.id,u.name,u.email,u.city,u.country,u.phone,u.role,u.is_admin,u.created_at,
+    (SELECT COUNT(*) FROM bills b WHERE b.user_id=u.id) bills,
+    (SELECT COALESCE(SUM(bill_cents),0) FROM payments p WHERE p.payer_id=u.id AND p.status='captured' AND p.method<>'pool') paid_cents,
+    (SELECT COALESCE(SUM(amount_cents),0) FROM donations d WHERE d.user_id=u.id AND d.status='confirmed') donated_cents
+    FROM users u WHERE u.name LIKE ? OR u.email LIKE ? OR u.city LIKE ? ORDER BY u.created_at DESC LIMIT 300`).all(q, q, q);
+  res.json({ users: rows });
 });
 
 app.use("/api", (req, res) => fail(res, "not_found", 404));

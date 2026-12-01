@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#111111">
-<title>Mecenas</title>
+<title>Mecenas — Pay a verified bill for someone who needs it</title>
+<meta name="description" content="Mecenas lets patrons pay verified bills directly to the issuing company, or give to a yearly fund shared by need. English, العربية, Português, Français.">
+<meta property="og:title" content="Mecenas — Swipe right to pay a verified bill">
+<meta property="og:description" content="Real bills, checked with the issuer and paid directly to the company. Give one bill at a time or to the yearly Mecenas Fund.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="/icon-512.png">
+<meta name="twitter:card" content="summary">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-192.png">
@@ -13,21 +19,96 @@
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<div class="shell">
+<div class="shell" id="shell">
   <header class="top">
-    <div class="brand"><svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#111"/><path d="M18 34l9 9 19-21" fill="none" stroke="#ffe600" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg><b data-t="appName"></b></div>
+    <button class="brand" id="homeBtn" type="button"><svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#111"/><path d="M18 34l9 9 19-21" fill="none" stroke="#ffe600" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg><b data-t="appName"></b></button>
     <div class="topr">
-      <button class="link" id="langBtn"></button>
+      <label class="langsel"><span class="sr" data-t="language"></span><select id="langSel" aria-label="Language"></select></label>
+      <button class="link" id="signInBtn" data-t="login"></button>
       <button class="link" id="logoutBtn" hidden data-t="logout"></button>
     </div>
   </header>
 
+  <!-- Portada -->
+  <main id="landing" class="landing" hidden>
+    <section class="hero">
+      <p class="eyebrow" data-t="land.eyebrow"></p>
+      <h1 data-t="land.title"></h1>
+      <p class="lead" data-t="land.lead"></p>
+      <div class="ctas">
+        <button class="btn yel" data-go="patron" data-t="land.ctaHelp"></button>
+        <button class="btn ghost" data-go="requester" data-t="land.ctaNeed"></button>
+      </div>
+      <div class="herocard" aria-hidden="true">
+        <div class="mini"><span class="minitag" data-t="land.demoTag"></span><b>EDENORTE · Electricity</b><strong>US$46.80</strong><small data-t="land.demoWho"></small></div>
+        <div class="swipe"><span class="no">✕</span><span class="yes">✓</span></div>
+      </div>
+    </section>
+
+    <section class="stats" id="lStats"></section>
+
+    <section class="block">
+      <h2 data-t="land.howTitle"></h2>
+      <ol class="steps">
+        <li><b data-t="land.s1"></b><span data-t="land.s1d"></span></li>
+        <li><b data-t="land.s2"></b><span data-t="land.s2d"></span></li>
+        <li><b data-t="land.s3"></b><span data-t="land.s3d"></span></li>
+      </ol>
+    </section>
+
+    <section class="block fund">
+      <p class="eyebrow" data-t="fund.eyebrow"></p>
+      <h2 data-t="fund.title"></h2>
+      <p data-t="fund.lead"></p>
+      <div class="fundbox" id="lFund"></div>
+      <button class="btn yel" data-go="donate" data-t="fund.cta"></button>
+      <p class="fine" id="lFundFine"></p>
+    </section>
+
+    <section class="block">
+      <h2 data-t="land.trustTitle"></h2>
+      <ul class="trust">
+        <li><b data-t="land.t1"></b><span data-t="land.t1d"></span></li>
+        <li><b data-t="land.t2"></b><span data-t="land.t2d"></span></li>
+        <li><b data-t="land.t3"></b><span data-t="land.t3d"></span></li>
+        <li><b data-t="land.t4"></b><span data-t="land.t4d"></span></li>
+      </ul>
+    </section>
+
+    <section class="block">
+      <h2 data-t="land.typesTitle"></h2>
+      <div class="chips" id="lTypes"></div>
+    </section>
+
+    <section class="block">
+      <h2 data-t="land.faqTitle"></h2>
+      <div class="faq" id="lFaq"></div>
+    </section>
+
+    <section class="block final">
+      <h2 data-t="land.finalTitle"></h2>
+      <div class="ctas">
+        <button class="btn yel" data-go="patron" data-t="land.ctaHelp"></button>
+        <button class="btn ghost" data-go="requester" data-t="land.ctaNeed"></button>
+      </div>
+    </section>
+    <footer class="foot"><p data-t="land.footer"></p></footer>
+  </main>
+
   <!-- Acceso -->
   <section id="authView" class="auth" hidden>
-    <h1 data-t="tagline"></h1>
+    <h1 id="aTitle"></h1>
     <form id="authForm" novalidate>
+      <fieldset class="reg roles"><legend data-t="iam"></legend>
+        <label><input type="radio" name="role" value="patron" checked><span data-t="role.patron"></span></label>
+        <label><input type="radio" name="role" value="requester"><span data-t="role.requester"></span></label>
+        <label><input type="radio" name="role" value="both"><span data-t="role.both"></span></label>
+      </fieldset>
       <label class="fld reg"><span data-t="name"></span><input id="aName" autocomplete="name"></label>
-      <label class="fld reg"><span data-t="city"></span><input id="aCity" autocomplete="address-level2"></label>
+      <div class="two reg">
+        <label class="fld"><span data-t="cityOnly"></span><input id="aCity" autocomplete="address-level2"></label>
+        <label class="fld"><span data-t="country"></span><input id="aCountry" autocomplete="country-name"></label>
+      </div>
       <label class="fld"><span data-t="email"></span><input id="aEmail" type="email" autocomplete="email" dir="ltr"></label>
       <label class="fld"><span data-t="password"></span><input id="aPass" type="password" autocomplete="current-password" dir="ltr"></label>
       <p class="err" id="aErr" hidden></p>
@@ -43,10 +124,31 @@
     <div class="view" id="v-feed">
       <div class="deck" id="deck"></div>
       <div class="acts" dir="ltr">
-        <button class="round" id="bSkip"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-        <button class="round yes" id="bPay"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
+        <button class="round" id="bSkip" aria-label="Skip"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <button class="round yes" id="bPay" aria-label="Pay"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
       </div>
       <p class="hint" data-t="hint"></p>
+    </div>
+
+    <div class="view" id="v-fund">
+      <div class="fundbox" id="fBox"></div>
+      <p class="fine" id="fExplain"></p>
+      <form id="fDonate" novalidate>
+        <div class="two">
+          <label class="fld"><span data-t="network"></span><select id="dNet"></select></label>
+          <label class="fld"><span data-t="fund.amount"></span><input id="dAmt" type="number" min="1" step="0.01" inputmode="decimal" dir="ltr"></label>
+        </div>
+        <div class="addr" id="dAddrBox"><code dir="ltr" id="dAddr"></code><button class="btn sm ghost" type="button" id="dCopy" data-t="copy"></button></div>
+        <label class="fld"><span data-t="txHash"></span><input id="dHash" dir="ltr" autocomplete="off"></label>
+        <label class="fld"><span data-t="fund.message"></span><input id="dMsg" maxlength="200"></label>
+        <label class="tog"><input type="checkbox" id="dAnon"> <span data-t="fund.anon"></span></label>
+        <label class="tog"><input type="checkbox" id="dAgree"> <span id="dAgreeTxt"></span></label>
+        <p class="err" id="dErr" hidden></p>
+        <button class="btn yel" type="submit" data-t="fund.submit"></button>
+      </form>
+      <p class="fine" id="dNoWallet" hidden data-t="fund.noWallet"></p>
+      <h3 class="sub" data-t="fund.mine"></h3>
+      <div class="list" id="dMine"></div>
     </div>
 
     <div class="view" id="v-post">
@@ -59,7 +161,10 @@
           <label class="fld"><span data-t="issuer"></span><input id="pIss"></label>
           <label class="fld"><span data-t="due"></span><input id="pDue" type="date" dir="ltr"></label>
         </div>
-        <label class="fld"><span data-t="account"></span><input id="pAcc" dir="ltr"></label>
+        <div class="two">
+          <label class="fld"><span data-t="account"></span><input id="pAcc" dir="ltr"></label>
+          <label class="fld"><span data-t="household"></span><input id="pHouse" type="number" min="1" max="30" inputmode="numeric" dir="ltr"></label>
+        </div>
         <label class="fld"><span data-t="file"></span><input id="pFile" type="file" accept="image/jpeg,image/png,image/webp,application/pdf"></label>
         <div class="prev" id="pPrev" data-t="samplePreview"></div>
         <label class="fld"><span data-t="message"></span><textarea id="pMsg" rows="2" maxlength="200"></textarea></label>
@@ -71,9 +176,11 @@
       <div class="list" id="mine"></div>
     </div>
 
-    <div class="view" id="v-pay">
-      <div class="kpis" id="myKpis"></div>
-      <div class="list" id="hist"></div>
+    <div class="view" id="v-me">
+      <div class="profile" id="meHead"></div>
+      <div class="kpis" id="meKpis"></div>
+      <div class="tabs" id="meTabs"></div>
+      <div id="meBody" class="list"></div>
     </div>
 
     <div class="view" id="v-admin">

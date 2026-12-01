@@ -1,35 +1,59 @@
 {
 const $ = (id) => document.getElementById(id);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const S = { lang: "en", user: null, cfg: null, view: "feed", feed: [], skipped: [], adminTab: "pending_review", method: "usd", paying: null };
-const TYPES = ["Electricity", "Water", "Internet", "Tuition", "Rent", "Health"];
+const S = {
+  lang: "en", user: null, cfg: null, stats: null, view: "feed", feed: [], skipped: [], method: "usd", paying: null, intent: null,
+  adminTab: "bills", adminBillStatus: "pending_review", adminDonStatus: "pending_confirmation", adminQ: "", meTab: "payments",
+};
+const LANGS = { en: "English", ar: "العربية", pt: "Português", fr: "Français" };
+const LOCALES = { en: "en-US", ar: "ar-SA-u-nu-latn", pt: "pt-BR", fr: "fr-FR" };
+const PP_LOCALES = { en: "en_US", ar: "ar_SA", pt: "pt_BR", fr: "fr_FR" };
 
 // ---------- idioma
-try { S.lang = localStorage.getItem("lang") || ((navigator.language || "").startsWith("ar") ? "ar" : "en"); } catch (e) {}
+try {
+  const nav = (navigator.language || "en").slice(0, 2);
+  S.lang = localStorage.getItem("lang") || (LANGS[nav] ? nav : "en");
+  if (!LANGS[S.lang]) S.lang = "en";
+} catch (e) {}
 const L = () => window.I18N[S.lang];
+const get = (o, k) => k.split(".").reduce((x, p) => (x ? x[p] : undefined), o);
 const t = (k, vars) => {
-  let s = k.split(".").reduce((o, p) => (o ? o[p] : undefined), L()) ?? k;
-  if (vars) for (const [a, b] of Object.entries(vars)) s = s.replaceAll(`{${a}}`, b);
+  let s = get(L(), k) ?? get(window.I18N.en, k) ?? k;
+  if (vars && typeof s === "string") for (const [a, b] of Object.entries(vars)) s = s.replaceAll(`{${a}}`, b);
   return s;
 };
-const loc = () => (S.lang === "ar" ? "ar-SA-u-nu-latn" : "en-US");
+const loc = () => LOCALES[S.lang];
 const usd = (c) => "US$" + (c / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const usd0 = (c) => "US$" + Math.round(c / 100).toLocaleString("en-US");
 const sar = (c) => t("approxSar", { v: ((c / 100) * (S.cfg?.usdToSar || 3.75)).toLocaleString("en-US", { maximumFractionDigits: 0 }) });
-const fdate = (s) => new Date(s + "T12:00:00").toLocaleDateString(loc(), { day: "numeric", month: "short" });
-const typeName = (k) => L().types[k] || k;
+const fdate = (s, long) => new Date(String(s).slice(0, 10) + "T12:00:00").toLocaleDateString(loc(), long ? { day: "numeric", month: "long", year: "numeric" } : { day: "numeric", month: "short" });
+const typeName = (k) => { const v = t("types." + k); return v === "types." + k ? k : v; };
+const pct = (r) => Math.round(r * 100) + (S.lang === "fr" ? "\u202f%" : "%");
+const initials = (n) => String(n || "?").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
 function applyLang() {
   document.documentElement.lang = S.lang;
   document.documentElement.dir = L().dir;
-  document.title = t("appName");
   document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
-  $("langBtn").textContent = t("langSwitch");
-  $("pType").innerHTML = TYPES.map((k) => `<option value="${k}">${esc(typeName(k))}</option>`).join("");
+  $("langSel").innerHTML = Object.entries(LANGS).map(([k, v]) => `<option value="${k}"${k === S.lang ? " selected" : ""}>${v}</option>`).join("");
+  fillTypes();
   renderAuthMode();
-  if (S.user) { renderNav(); renderView(); }
+  if (!$("landing").hidden) renderLanding();
+  if (S.user && !$("appView").hidden) { renderNav(); renderView(); }
   if (S.paying && $("sheet").classList.contains("on") && !S.paying.payment) drawSheet();
 }
-$("langBtn").onclick = () => { S.lang = S.lang === "en" ? "ar" : "en"; try { localStorage.setItem("lang", S.lang); } catch (e) {} applyLang(); };
+$("langSel").onchange = (e) => {
+  S.lang = e.target.value;
+  try { localStorage.setItem("lang", S.lang); } catch (er) {}
+  applyLang();
+  if (S.user) api("/api/profile", { method: "PUT", json: { ...S.user, lang: S.lang } }).then((d) => (S.user = d.user)).catch(() => {});
+};
+function fillTypes() {
+  const types = S.cfg?.billTypes || [];
+  const cur = $("pType").value;
+  $("pType").innerHTML = types.map((k) => `<option value="${k}">${esc(typeName(k))}</option>`).join("");
+  if (cur) $("pType").value = cur;
+}
 
 // ---------- API
 async function api(path, opts = {}) {
@@ -40,13 +64,68 @@ async function api(path, opts = {}) {
   if (!r.ok) { const e = new Error(d.error || "generic"); e.code = d.error || "generic"; throw e; }
   return d;
 }
-const errText = (e) => L().err[e.code] || L().err.generic;
-function toast(msg) { const el = $("toast"); el.textContent = msg; el.classList.add("on"); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove("on"), 3200); }
+const errText = (e) => t("err." + e.code) !== "err." + e.code ? t("err." + e.code) : t("err.generic");
+function toast(msg) { const el = $("toast"); el.textContent = msg; el.classList.add("on"); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove("on"), 3400); }
+// botón que pide un segundo clic para confirmar (sin diálogos del navegador)
+function arm(btn, fn) {
+  btn.onclick = async () => {
+    if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.dataset.label = btn.textContent; btn.textContent = t("confirmAgain"); setTimeout(() => { if (btn.isConnected && btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.label; } }, 5000); return; }
+    delete btn.dataset.armed; btn.disabled = true;
+    try { await fn(); } catch (e) { toast(errText(e)); btn.disabled = false; btn.textContent = btn.dataset.label; }
+  };
+}
+
+// ---------- pantallas
+function screen(which) {
+  $("landing").hidden = which !== "landing";
+  $("authView").hidden = which !== "auth";
+  $("appView").hidden = which !== "app";
+  $("shell").classList.toggle("wide", which === "landing");
+  $("signInBtn").hidden = !!S.user || which === "auth";
+  $("logoutBtn").hidden = !S.user;
+  window.scrollTo(0, 0);
+}
+function showLanding() { screen("landing"); renderLanding(); }
+function showAuth(register, role) {
+  regMode = !!register;
+  $("authForm").reset(); $("aErr").hidden = true;
+  if (role) document.querySelector(`input[name=role][value=${role}]`).checked = true;
+  renderAuthMode(); screen("auth");
+}
+function enterApp(view) { screen("app"); renderNav(); go(view || S.intent || "feed"); S.intent = null; }
+$("homeBtn").onclick = showLanding;
+$("signInBtn").onclick = () => showAuth(false);
+document.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => {
+  const view = { patron: "feed", requester: "post", donate: "fund" }[b.dataset.go];
+  if (S.user) return enterApp(view);
+  S.intent = view;
+  showAuth(true, b.dataset.go === "requester" ? "requester" : "patron");
+}));
+
+// ---------- portada
+async function renderLanding() {
+  try { S.stats = await api("/api/stats"); } catch (e) { S.stats = S.stats || null; }
+  const s = S.stats;
+  $("lStats").innerHTML = s ? [[t("land.statPaid"), String(s.bills_paid)], [t("land.statAmount"), usd0(s.paid_cents)], [t("land.statLive"), String(s.live_bills)], [t("land.statFund"), usd0(s.pool_cents)]]
+    .map(([k, v]) => `<div><strong>${esc(v)}</strong><span>${esc(k)}</span></div>`).join("") : "";
+  if (s) {
+    $("lFund").innerHTML = fundKpis(s.pool_cents, s.pool_donors, s.next_distribution);
+    $("lFundFine").textContent = t("fund.fine", { fee: pct(s.pool_fee_rate) });
+  }
+  $("lTypes").innerHTML = (S.cfg?.billTypes || []).map((k) => `<span class="chip">${esc(typeName(k))}</span>`).join("");
+  $("lFaq").innerHTML = (t("faq") || []).map(([q, a]) => `<details><summary>${esc(q.replace("{fee}", pct(S.cfg?.poolFeeRate || 0.1)))}</summary><p>${esc(a.replace("{fee}", pct(S.cfg?.poolFeeRate || 0.1)))}</p></details>`).join("");
+}
+function fundKpis(cents, donors, next) {
+  return `<div><strong>${esc(usd0(cents))}</strong><span>${esc(t("fund.balance"))}</span></div>
+    <div><strong>${esc(String(donors))}</strong><span>${esc(t("fund.donors"))}</span></div>
+    <div><strong>${esc(fdate(next.date, true))}</strong><span>${esc(t("fund.nextDate"))}</span></div>`;
+}
 
 // ---------- acceso
 let regMode = false;
 function renderAuthMode() {
   document.querySelectorAll(".reg").forEach((el) => (el.hidden = !regMode));
+  $("aTitle").textContent = t(regMode ? "authJoin" : "authWelcome");
   $("aSubmit").textContent = t(regMode ? "register" : "login");
   $("aSwitchTxt").textContent = t(regMode ? "haveAccount" : "noAccount");
   $("aSwitch").textContent = t(regMode ? "login" : "register");
@@ -56,20 +135,19 @@ $("aSwitch").onclick = () => { regMode = !regMode; $("aErr").hidden = true; rend
 $("authForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const body = { email: $("aEmail").value, password: $("aPass").value };
-  if (regMode) Object.assign(body, { name: $("aName").value, city: $("aCity").value });
+  if (regMode) Object.assign(body, { name: $("aName").value, city: $("aCity").value, country: $("aCountry").value, role: document.querySelector("input[name=role]:checked").value, lang: S.lang });
   try {
     const d = await api(regMode ? "/api/auth/register" : "/api/auth/login", { json: body });
-    S.user = d.user; enterApp();
+    S.user = d.user;
+    if (S.user.lang && LANGS[S.user.lang] && S.user.lang !== S.lang) { S.lang = S.user.lang; try { localStorage.setItem("lang", S.lang); } catch (er) {} applyLang(); }
+    enterApp(S.intent || (S.user.role === "requester" ? "post" : "feed"));
   } catch (err) { $("aErr").hidden = false; $("aErr").textContent = errText(err); }
 });
-$("logoutBtn").onclick = async () => { await api("/api/auth/logout", { json: {} }).catch(() => {}); S.user = null; showAuth(); };
-
-function showAuth() { $("authForm").reset(); $("aErr").hidden = true; $("authView").hidden = false; $("appView").hidden = true; $("logoutBtn").hidden = true; }
-function enterApp() { $("authView").hidden = true; $("appView").hidden = false; $("logoutBtn").hidden = false; renderNav(); go("feed"); }
+$("logoutBtn").onclick = async () => { await api("/api/auth/logout", { json: {} }).catch(() => {}); S.user = null; showLanding(); };
 
 // ---------- navegación
 function renderNav() {
-  const items = [["feed", "navFeed"], ["post", "navPost"], ["pay", "navPayments"]];
+  const items = [["feed", "navFeed"], ["fund", "navFund"], ["post", "navPost"], ["me", "navMe"]];
   if (S.user?.is_admin) items.push(["admin", "navAdmin"]);
   $("nav").innerHTML = items.map(([v, k]) => `<button data-v="${v}" aria-selected="${S.view === v}">${esc(t(k))}</button>`).join("");
   $("nav").querySelectorAll("button").forEach((b) => (b.onclick = () => go(b.dataset.v)));
@@ -77,12 +155,10 @@ function renderNav() {
 function go(v) { S.view = v; renderNav(); renderView(); }
 function renderView() {
   document.querySelectorAll(".view").forEach((el) => el.classList.toggle("on", el.id === "v-" + S.view));
-  $("vtitle").textContent = t({ feed: "feedTitle", post: "postTitle", pay: "myPayments", admin: "navAdmin" }[S.view]);
+  $("vtitle").textContent = t({ feed: "feedTitle", fund: "fund.title", post: "postTitle", me: "navMe", admin: "navAdmin" }[S.view]);
   $("left").hidden = S.view !== "feed";
-  if (S.view === "feed") loadFeed();
-  if (S.view === "post") loadMine();
-  if (S.view === "pay") loadPayments();
-  if (S.view === "admin") loadAdmin();
+  const fn = { feed: loadFeed, fund: loadFund, post: loadMine, me: loadMe, admin: loadAdmin }[S.view];
+  Promise.resolve(fn()).catch((e) => { if (e.code === "auth_required") { S.user = null; showAuth(false); } else toast(errText(e)); });
 }
 
 // ---------- feed deslizable
@@ -101,7 +177,8 @@ function invoiceSVG(b) {
 }
 function cardHTML(b) {
   const sample = b.has_sample ? `<img src="/api/bills/${encodeURIComponent(b.id)}/sample" alt="" draggable="false">` : invoiceSVG(b);
-  return `<div class="inv">${sample}</div>
+  const badges = [b.need_level >= 4 ? `<span class="badge hot">${esc(t("urgent"))}</span>` : "", b.household_size > 0 ? `<span class="badge">${esc(t("householdOf", { n: b.household_size }))}</span>` : ""].join("");
+  return `<div class="inv">${sample}${badges ? `<div class="badges">${badges}</div>` : ""}</div>
     <div class="who"><div><h2><bdi>${esc(b.name)}</bdi></h2><p><bdi>${esc(b.city)}</bdi> · ${esc(typeName(b.type))} · <bdi>${esc(b.issuer)}</bdi></p></div>
     <div class="amt">${esc(usd(b.amount_cents))}<small>${esc(t("dueOn", { d: fdate(b.due_date) }))}</small></div></div>
     ${b.message ? `<p class="msg" dir="auto">${esc(b.message)}</p>` : ""}
@@ -109,7 +186,7 @@ function cardHTML(b) {
     <span class="stamp pay">${esc(t("pay"))}</span><span class="stamp skip">${esc(t("skip"))}</span>`;
 }
 async function loadFeed() {
-  try { S.feed = (await api("/api/feed")).bills; } catch (e) { if (e.code === "auth_required") return showAuth(); S.feed = []; }
+  try { S.feed = (await api("/api/feed")).bills; } catch (e) { if (e.code === "auth_required") throw e; S.feed = []; }
   S.feed = S.feed.filter((b) => !S.skipped.includes(b.id)).concat(S.feed.filter((b) => S.skipped.includes(b.id)));
   renderDeck();
 }
@@ -117,7 +194,8 @@ function renderDeck() {
   const deck = $("deck"), top2 = S.feed.slice(0, 2);
   $("left").textContent = t("pending", { n: S.feed.length });
   if (!top2.length) {
-    deck.innerHTML = `<div class="empty"><b>${esc(t("emptyFeed"))}</b><span>${esc(t("emptyFeedSub"))}</span></div>`;
+    deck.innerHTML = `<div class="empty"><b>${esc(t("emptyFeed"))}</b><span>${esc(t("emptyFeedSub"))}</span><button class="btn yel sm" id="emptyFund">${esc(t("fund.cta"))}</button></div>`;
+    $("emptyFund").onclick = () => go("fund");
     return;
   }
   deck.innerHTML = top2.slice().reverse().map((b, i) => `<article class="card${i === 0 && top2.length > 1 ? " back" : ""}" data-id="${esc(b.id)}">${cardHTML(b)}</article>`).join("");
@@ -190,15 +268,13 @@ function drawSheet() {
   if (S.method === "usd") drawPayPal(); else drawCrypto();
 }
 
-// PayPal: modo simulado o botones reales del SDK
 let sdkPromise = null;
 function loadSdk() {
   if (sdkPromise) return sdkPromise;
-  const locale = S.lang === "ar" ? "ar_SA" : "en_US";
   const extra = S.cfg.paypalSdkParams ? "&" + S.cfg.paypalSdkParams : "";
   sdkPromise = new Promise((res, rej) => {
     const s = document.createElement("script");
-    s.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(S.cfg.paypalClientId)}&currency=USD&intent=capture&locale=${locale}${extra}`;
+    s.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(S.cfg.paypalClientId)}&currency=USD&intent=capture&locale=${PP_LOCALES[S.lang]}${extra}`;
     s.onload = () => res(window.paypal); s.onerror = rej;
     document.head.appendChild(s);
   });
@@ -239,12 +315,10 @@ function drawPayPal() {
       createOrder: () => createOrder(),
       onApprove: (data) => capture(data.orderID).catch((err) => { $("payErr").hidden = false; $("payErr").textContent = errText(err); }),
       onCancel: () => { const p = S.paying?.payment; if (p) { api(`/api/payments/${encodeURIComponent(p.paymentId)}/cancel`, { json: {} }).catch(() => {}); S.paying.payment = null; } },
-      onError: () => { $("payErr").hidden = false; $("payErr").textContent = L().err.paypal_error; },
+      onError: () => { $("payErr").hidden = false; $("payErr").textContent = t("err.paypal_error"); },
     }).render("#ppbox");
-  }).catch(() => { $("payErr").hidden = false; $("payErr").textContent = L().err.paypal_error; });
+  }).catch(() => { $("payErr").hidden = false; $("payErr").textContent = t("err.paypal_error"); });
 }
-
-// Cripto: transferencia directa a la billetera de la plataforma
 function drawCrypto() {
   const nets = S.cfg.cryptoNetworks, area = $("payArea");
   area.innerHTML = `<label class="fld"><span>${esc(t("network"))}</span><select id="cNet">${nets.map((n) => `<option>${esc(n)}</option>`).join("")}</select></label>
@@ -274,6 +348,42 @@ function drawCrypto() {
   };
 }
 
+// ---------- fondo anual (donaciones en cripto)
+const coinOf = (net) => (/USDC/i.test(net) ? "USDC" : /USDT/i.test(net) ? "USDT" : "");
+async function loadFund() {
+  const s = (S.stats = await api("/api/stats"));
+  const fee = pct(s.pool_fee_rate);
+  $("fBox").innerHTML = fundKpis(s.pool_cents, s.pool_donors, s.next_distribution);
+  $("fExplain").textContent = t("fund.explain", { fee, date: fdate(s.next_distribution.date, true) });
+  $("dAgreeTxt").textContent = t("fund.agree", { fee });
+  const nets = Object.keys(S.cfg.donationWallets || {});
+  $("fDonate").hidden = !nets.length; $("dNoWallet").hidden = !!nets.length;
+  if (nets.length) {
+    const cur = $("dNet").value;
+    $("dNet").innerHTML = nets.map((n) => `<option>${esc(n)}</option>`).join("");
+    if (nets.includes(cur)) $("dNet").value = cur;
+    showAddr();
+  }
+  if (S.user?.anon_default) $("dAnon").checked = true;
+  const { donations } = await api("/api/donations/mine");
+  $("dMine").innerHTML = donations.length ? donations.map(donItem).join("") : `<p class="fine">${esc(t("fund.none"))}</p>`;
+}
+const donItem = (d) => `<div class="item"><b>${esc(usd(d.amount_cents))} ${esc(coinOf(d.network))}</b><span class="r">${stTag(d.status)}</span>
+  <span class="full fine" dir="ltr" style="overflow-wrap:anywhere">${esc(d.network)} · TX ${esc(String(d.tx_hash).slice(0, 18))}…</span>
+  <span class="full fine">${esc(fdate(d.created_at, true))}${d.distribution_year ? " · " + esc(t("fund.sharedIn", { y: d.distribution_year })) : ""}${d.review_notes ? " · " + esc(d.review_notes) : ""}</span></div>`;
+function showAddr() { const a = S.cfg.donationWallets[$("dNet").value] || ""; $("dAddr").textContent = a; $("dCopy").textContent = t("copy"); }
+$("dNet").onchange = showAddr;
+$("dCopy").onclick = () => navigator.clipboard?.writeText($("dAddr").textContent).then(() => ($("dCopy").textContent = t("copied"))).catch(() => {});
+$("fDonate").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!$("dAgree").checked) { $("dErr").hidden = false; $("dErr").textContent = t("err.must_agree"); return; }
+  try {
+    await api("/api/donations", { json: { network: $("dNet").value, amount: $("dAmt").value, txHash: $("dHash").value.trim(), message: $("dMsg").value, anonymous: $("dAnon").checked } });
+    e.target.reset(); $("dErr").hidden = true; showAddr();
+    toast(t("fund.thanks")); loadFund();
+  } catch (err) { $("dErr").hidden = false; $("dErr").textContent = errText(err); }
+});
+
 // ---------- publicar factura
 $("pFile").onchange = (e) => {
   const f = e.target.files[0], p = $("pPrev");
@@ -287,6 +397,7 @@ $("fPost").addEventListener("submit", async (e) => {
   const fd = new FormData();
   fd.append("bill_type", $("pType").value); fd.append("amount", $("pAmt").value); fd.append("issuer", $("pIss").value.trim());
   fd.append("due_date", $("pDue").value); fd.append("account_ref", $("pAcc").value.trim()); fd.append("message", $("pMsg").value.trim());
+  fd.append("household_size", $("pHouse").value);
   if ($("pFile").files[0]) fd.append("file", $("pFile").files[0]);
   try {
     await api("/api/bills", { method: "POST", body: fd });
@@ -294,83 +405,210 @@ $("fPost").addEventListener("submit", async (e) => {
     toast(t("billSent")); loadMine();
   } catch (err) { $("pErr").hidden = false; $("pErr").textContent = errText(err); }
 });
-const stTag = (s) => `<span class="tag${["verified", "paid_to_issuer", "captured", "funded"].includes(s) ? " ok" : s === "rejected" ? " bad" : ""}">${esc(L().st[s] || s)}</span>`;
+const stTag = (s) => `<span class="tag${["verified", "paid_to_issuer", "captured", "funded", "confirmed", "sent"].includes(s) ? " ok" : ["rejected", "failed"].includes(s) ? " bad" : ""}">${esc(t("st." + s) !== "st." + s ? t("st." + s) : s)}</span>`;
 async function loadMine() {
   const { bills } = await api("/api/bills/mine");
   $("mine").innerHTML = bills.length ? bills.map((b) => `<div class="item"><b>${esc(b.issuer)} · ${esc(typeName(b.bill_type))}</b><b class="r">${esc(usd(b.amount_cents))}</b>
     <span dir="ltr">${esc(b.account_ref)}</span><span class="r">${stTag(b.status)}</span>
+    ${b.paid_via === "pool" ? `<span class="full fine">${esc(t("paidByFund"))}</span>` : ""}
     ${b.review_notes ? `<span class="full fine">${esc(b.review_notes)}</span>` : ""}${b.issuer_payment_ref ? `<span class="full fine">${esc(t("ref"))} ${esc(b.issuer_payment_ref)}</span>` : ""}</div>`).join("")
     : `<p class="fine">${esc(t("noBills"))}</p>`;
 }
 
-// ---------- mis pagos
-async function loadPayments() {
-  const { payments } = await api("/api/payments/mine");
-  const done = payments.filter((p) => p.status === "captured");
-  const sum = (k) => done.reduce((a, p) => a + p[k], 0);
-  $("myKpis").innerHTML = [["billsPaid", String(done.length)], ["toIssuers", usd(sum("bill_cents"))], ["totalPaid", usd(sum("total_cents"))]]
+// ---------- perfil
+const ME_TABS = [["payments", "me.payments"], ["donations", "me.donations"], ["edit", "me.edit"], ["security", "me.security"]];
+async function loadMe() {
+  const { user, stats } = await api("/api/profile");
+  S.user = user;
+  $("meHead").innerHTML = `<div class="avatar" aria-hidden="true">${esc(initials(user.name))}</div>
+    <div><h2><bdi>${esc(user.name)}</bdi></h2><p class="fine" style="margin:0"><bdi>${esc([user.city, user.country].filter(Boolean).join(", "))}</bdi></p>
+    <p style="margin:6px 0 0"><span class="tag">${esc(t("role." + user.role))}</span>${user.is_admin ? ` <span class="tag ok">${esc(t("navAdmin"))}</span>` : ""}
+    <span class="fine">· ${esc(t("me.since", { d: fdate(user.created_at, true) }))}</span></p>${user.bio ? `<p class="msg" dir="auto" style="margin-top:8px">${esc(user.bio)}</p>` : ""}</div>`;
+  $("meKpis").innerHTML = [["me.paid", usd(stats.paid_cents)], ["me.donated", usd(stats.donated_cents)], ["me.received", usd(stats.received_cents)], ["me.billsPosted", String(stats.bills_posted)]]
     .map(([k, v]) => `<div class="kpi"><span>${esc(t(k))}</span><strong>${esc(v)}</strong></div>`).join("");
-  $("hist").innerHTML = payments.length ? payments.map((p) => `<div class="item"><b>${esc(p.owner_name)} · ${esc(p.issuer)}</b><b class="r">${esc(usd(p.total_cents))}</b>
-    <span>${esc(typeName(p.bill_type))} · ${esc(t(p.method === "usd" ? "methodUsd" : "methodCrypto"))}</span><span class="r">${stTag(p.status === "captured" ? p.bill_status : p.status)}</span>
-    <span class="fine" style="margin:0">${esc(t("rowBill"))}: ${esc(usd(p.bill_cents))} · ${esc(t("rowService"))}: ${esc(usd(p.service_cents))}</span></div>`).join("")
-    : `<p class="fine">${esc(t("noPayments"))}</p>`;
+  $("meTabs").innerHTML = ME_TABS.map(([k, l]) => `<button data-k="${k}" aria-selected="${S.meTab === k}">${esc(t(l))}</button>`).join("");
+  $("meTabs").querySelectorAll("button").forEach((b) => (b.onclick = () => { S.meTab = b.dataset.k; loadMe(); }));
+  const body = $("meBody");
+  if (S.meTab === "payments") {
+    const { payments } = await api("/api/payments/mine");
+    body.innerHTML = payments.length ? payments.map((p) => `<div class="item"><b>${esc(p.owner_name)} · ${esc(p.issuer)}</b><b class="r">${esc(usd(p.total_cents))}</b>
+      <span>${esc(typeName(p.bill_type))} · ${esc(t(p.method === "usd" ? "methodUsd" : "methodCrypto"))}</span><span class="r">${stTag(p.status === "captured" ? p.bill_status : p.status)}</span>
+      <span class="fine" style="margin:0">${esc(t("rowBill"))}: ${esc(usd(p.bill_cents))} · ${esc(t("rowService"))}: ${esc(usd(p.service_cents))}</span></div>`).join("")
+      : `<p class="fine">${esc(t("noPayments"))}</p>`;
+  } else if (S.meTab === "donations") {
+    const { donations } = await api("/api/donations/mine");
+    body.innerHTML = donations.length ? donations.map(donItem).join("") : `<p class="fine">${esc(t("fund.none"))}</p>`;
+  } else if (S.meTab === "edit") {
+    body.innerHTML = `<form id="meForm" class="item formcard">
+      <label class="fld full"><span>${esc(t("name"))}</span><input name="name" value="${esc(user.name)}" autocomplete="name"></label>
+      <div class="two full"><label class="fld"><span>${esc(t("cityOnly"))}</span><input name="city" value="${esc(user.city)}"></label>
+      <label class="fld"><span>${esc(t("country"))}</span><input name="country" value="${esc(user.country)}"></label></div>
+      <div class="two full"><label class="fld"><span>${esc(t("phone"))}</span><input name="phone" value="${esc(user.phone)}" dir="ltr" autocomplete="tel"></label>
+      <label class="fld"><span>${esc(t("language"))}</span><select name="lang">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}"${k === (user.lang || S.lang) ? " selected" : ""}>${v}</option>`).join("")}</select></label></div>
+      <label class="fld full"><span>${esc(t("iam"))}</span><select name="role">${["patron", "requester", "both"].map((r) => `<option value="${r}"${r === user.role ? " selected" : ""}>${esc(t("role." + r))}</option>`).join("")}</select></label>
+      <label class="fld full"><span>${esc(t("me.bio"))}</span><textarea name="bio" rows="3" maxlength="400">${esc(user.bio)}</textarea></label>
+      <label class="tog full"><input type="checkbox" name="anon_default"${user.anon_default ? " checked" : ""}> ${esc(t("me.anonDefault"))}</label>
+      <p class="fine full" style="margin:0">${esc(user.email)}</p>
+      <button class="btn full" type="submit">${esc(t("me.save"))}</button></form>`;
+    $("meForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target)); f.anon_default = !!f.anon_default;
+      try {
+        const d = await api("/api/profile", { method: "PUT", json: f });
+        S.user = d.user; toast(t("me.saved"));
+        if (d.user.lang && d.user.lang !== S.lang) { S.lang = d.user.lang; try { localStorage.setItem("lang", S.lang); } catch (er) {} applyLang(); } else loadMe();
+      } catch (err) { toast(errText(err)); }
+    });
+  } else {
+    body.innerHTML = `<form id="pwForm" class="item formcard">
+      <label class="fld full"><span>${esc(t("me.current"))}</span><input type="password" name="current" autocomplete="current-password" dir="ltr"></label>
+      <label class="fld full"><span>${esc(t("me.newPass"))}</span><input type="password" name="next" autocomplete="new-password" dir="ltr"></label>
+      <button class="btn full" type="submit">${esc(t("me.changePass"))}</button></form>`;
+    $("pwForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try { await api("/api/profile/password", { json: Object.fromEntries(new FormData(e.target)) }); e.target.reset(); toast(t("me.passChanged")); }
+      catch (err) { toast(errText(err)); }
+    });
+  }
 }
 
 // ---------- administración
-const ATABS = [["pending_review", "review"], ["crypto", "crypto"], ["funded", "funded"], ["summary", "summary"]];
+const ATABS = [["bills", "admin.bills"], ["donations", "admin.donations"], ["fund", "admin.fund"], ["crypto", "admin.crypto"], ["users", "admin.users"], ["summary", "admin.summary"]];
+const BILL_ST = ["pending_review", "verified", "funded", "paid_to_issuer", "rejected", "all"];
+const DON_ST = ["pending_confirmation", "confirmed", "rejected", "all"];
+const needSelect = (v, cls) => `<select class="${cls}" aria-label="${esc(t("admin.need"))}">${[5, 4, 3, 2, 1].map((n) => `<option value="${n}"${n === v ? " selected" : ""}>${n} · ${esc(t("need." + n))}</option>`).join("")}</select>`;
+const chips = (list, cur, attr) => `<div class="tabs small">${list.map((k) => `<button ${attr}="${k}" aria-selected="${k === cur}">${esc(k === "all" ? t("admin.all") : t("st." + k))}</button>`).join("")}</div>`;
 async function loadAdmin() {
-  $("aTabs").innerHTML = ATABS.map(([k, l]) => `<button data-k="${k}" aria-selected="${S.adminTab === k}">${esc(t("admin." + l))}</button>`).join("");
-  $("aTabs").querySelectorAll("button").forEach((b) => (b.onclick = () => { S.adminTab = b.dataset.k; loadAdmin(); }));
-  const body = $("aBody"), A = L().admin;
-  if (S.adminTab === "summary") {
-    const s = await api("/api/admin/summary");
-    const net = s.payments.fees;
-    body.innerHTML = `<div class="kpis">${[[A.payments, String(s.payments.n)], [A.volume, usd(s.payments.total)], [A.revenue, usd(s.payments.fees)], [A.processing, usd(s.payments.proc)], [A.net, usd(net)]]
-      .map(([k, v]) => `<div class="kpi"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`).join("")}</div>
-      <div class="list">${Object.entries(s.bills).map(([k, n]) => `<div class="item"><span>${stTag(k)}</span><b class="r">${n}</b></div>`).join("")}</div>`;
-    return;
-  }
-  if (S.adminTab === "crypto") {
-    const { payments } = await api("/api/admin/crypto");
-    body.innerHTML = payments.length ? payments.map((p) => `<div class="item"><b>${esc(p.issuer)}</b><b class="r">${esc((p.total_cents / 100).toFixed(2))}</b>
-      <span class="full fine" dir="ltr">${esc(p.funding_source)} → ${esc(p.address)}</span><span class="full" dir="ltr" style="overflow-wrap:anywhere">TX ${esc(p.paypal_capture_id)}</span>
-      <span class="full fine">${esc(p.payer_email)}</span>
-      <div class="acts2"><button class="btn sm" data-c="${esc(p.id)}" data-ok="1">${esc(A.confirm)}</button><button class="btn sm ghost" data-c="${esc(p.id)}" data-ok="">${esc(A.decline)}</button></div></div>`).join("")
-      : `<p class="fine">${esc(A.empty)}</p>`;
-    body.querySelectorAll("[data-c]").forEach((b) => (b.onclick = async () => { await api(`/api/admin/payments/${encodeURIComponent(b.dataset.c)}/crypto`, { json: { confirm: !!b.dataset.ok } }); loadAdmin(); }));
-    return;
-  }
-  const { bills } = await api("/api/admin/bills?status=" + S.adminTab);
-  if (!bills.length) { body.innerHTML = `<p class="fine">${esc(A.empty)}</p>`; return; }
-  body.innerHTML = bills.map((b) => `<div class="item" data-id="${esc(b.id)}"><b>${esc(b.owner_name)} · ${esc(b.issuer)}</b><b class="r">${esc(usd(b.amount_cents))}</b>
-    <span>${esc(typeName(b.bill_type))} · <span dir="ltr">${esc(b.account_ref)}</span></span><span class="r">${esc(b.due_date)}</span>
-    <span class="full fine">${esc(b.owner_email)} · ${esc(b.owner_city)}</span>${b.message ? `<span class="full">${esc(b.message)}</span>` : ""}
-    <div class="acts2"><a class="btn sm ghost" href="/api/bills/${encodeURIComponent(b.id)}/file" target="_blank" rel="noopener">${esc(A.viewFile)}</a></div>
-    ${S.adminTab === "pending_review" ? `<label class="full tog"><input type="checkbox" class="useS" checked> ${esc(A.useSample)}</label>
-      <label class="full fld"><span>${esc(A.uploadSample)}</span><input type="file" class="sFile" accept="image/*"></label>
-      <div class="acts2"><input type="text" class="notes" placeholder="${esc(A.notes)}"><button class="btn sm" data-act="ok">${esc(A.approve)}</button><button class="btn sm ghost" data-act="no">${esc(A.reject)}</button></div>`
-    : `<div class="acts2"><input type="text" class="ref" placeholder="${esc(A.issuerRef)}"><button class="btn sm" data-act="paid">${esc(A.markPaid)}</button></div>`}</div>`).join("");
-  body.querySelectorAll(".item").forEach((row) => {
+  $("aTabs").innerHTML = ATABS.map(([k, l]) => `<button data-k="${k}" aria-selected="${S.adminTab === k}">${esc(t(l))}</button>`).join("");
+  $("aTabs").querySelectorAll("button").forEach((b) => (b.onclick = () => { S.adminTab = b.dataset.k; S.adminQ = ""; loadAdmin(); }));
+  const body = $("aBody");
+  const fn = { bills: adminBills, donations: adminDonations, fund: adminFund, crypto: adminCrypto, users: adminUsers, summary: adminSummary }[S.adminTab];
+  await fn(body);
+}
+function searchBox(body, reload) {
+  body.insertAdjacentHTML("afterbegin", `<input class="search" id="aQ" type="search" placeholder="${esc(t("admin.search"))}" value="${esc(S.adminQ)}">`);
+  let h; $("aQ").oninput = (e) => { clearTimeout(h); h = setTimeout(() => { S.adminQ = e.target.value; reload().then(() => { const q = $("aQ"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }); }, 300); };
+}
+async function adminBills(body) {
+  const st = S.adminBillStatus;
+  const { bills } = await api(`/api/admin/bills?status=${st}&q=${encodeURIComponent(S.adminQ)}`);
+  const rows = bills.map((b) => {
+    const head = `<b>${esc(b.owner_name)} · ${esc(b.issuer)}</b><b class="r">${esc(usd(b.amount_cents))}</b>
+      <span>${esc(typeName(b.bill_type))} · <span dir="ltr">${esc(b.account_ref)}</span></span><span class="r">${esc(b.due_date)}</span>
+      <span class="full fine">${esc(b.owner_email)}${b.owner_phone ? " · " + esc(b.owner_phone) : ""} · ${esc([b.owner_city, b.owner_country].filter(Boolean).join(", "))}${b.household_size ? " · " + esc(t("householdOf", { n: b.household_size })) : ""}</span>
+      ${b.message ? `<span class="full">${esc(b.message)}</span>` : ""}
+      ${st === "all" ? `<span class="full">${stTag(b.status)}</span>` : ""}
+      ${b.paid_via ? `<span class="full fine">${esc(b.paid_via === "pool" ? t("paidByFund") : t(b.paid_via === "usd" ? "methodUsd" : "methodCrypto"))}</span>` : ""}
+      <div class="acts2"><a class="btn sm ghost" href="/api/bills/${encodeURIComponent(b.id)}/file" target="_blank" rel="noopener">${esc(t("admin.viewFile"))}</a></div>`;
+    let acts = "";
+    if (b.status === "pending_review" || b.status === "rejected") acts = `<label class="full tog"><input type="checkbox" class="useS" checked> ${esc(t("admin.useSample"))}</label>
+      <label class="full fld"><span>${esc(t("admin.uploadSample"))}</span><input type="file" class="sFile" accept="image/*"></label>
+      <label class="full fld"><span>${esc(t("admin.need"))}</span>${needSelect(b.need_level, "needSel")}</label>
+      <div class="acts2"><input type="text" class="notes" placeholder="${esc(t("admin.notes"))}"><button class="btn sm" data-act="ok">${esc(t("admin.approve"))}</button>${b.status === "pending_review" ? `<button class="btn sm ghost" data-act="no">${esc(t("admin.reject"))}</button>` : ""}</div>`;
+    else if (b.status === "verified") acts = `<div class="acts2"><span class="fine">${esc(t("admin.need"))}</span>${needSelect(b.need_level, "needLive")}<button class="btn sm ghost" data-act="unpub">${esc(t("admin.unpublish"))}</button></div>`;
+    else if (b.status === "funded") acts = `<div class="acts2"><input type="text" class="ref" placeholder="${esc(t("admin.issuerRef"))}"><button class="btn sm" data-act="paid">${esc(t("admin.markPaid"))}</button></div>`;
+    else if (b.issuer_payment_ref) acts = `<span class="full fine">${esc(t("ref"))} ${esc(b.issuer_payment_ref)}</span>`;
+    return `<div class="item" data-id="${esc(b.id)}">${head}${acts}</div>`;
+  }).join("");
+  body.innerHTML = chips(BILL_ST, st, "data-bs") + (rows || `<p class="fine">${esc(t("admin.empty"))}</p>`);
+  searchBox(body, () => adminBills(body));
+  body.querySelectorAll("[data-bs]").forEach((b) => (b.onclick = () => { S.adminBillStatus = b.dataset.bs; adminBills(body); }));
+  body.querySelectorAll(".item[data-id]").forEach((row) => {
     const id = encodeURIComponent(row.dataset.id);
-    row.querySelectorAll("[data-act]").forEach((btn) => (btn.onclick = async () => {
-      try {
-        if (btn.dataset.act === "paid") await api(`/api/admin/bills/${id}/paid`, { json: { reference: row.querySelector(".ref").value } });
+    const live = row.querySelector(".needLive");
+    if (live) live.onchange = () => api(`/api/admin/bills/${id}/need`, { json: { needLevel: live.value } }).then(() => toast(t("me.saved"))).catch((e) => toast(errText(e)));
+    row.querySelectorAll("[data-act]").forEach((btn) => {
+      const run = async () => {
+        const act = btn.dataset.act;
+        if (act === "paid") await api(`/api/admin/bills/${id}/paid`, { json: { reference: row.querySelector(".ref").value } });
+        else if (act === "unpub") await api(`/api/admin/bills/${id}/unpublish`, { json: {} });
         else {
           const f = row.querySelector(".sFile").files[0];
-          if (f && btn.dataset.act === "ok") { const fd = new FormData(); fd.append("file", f); await api(`/api/admin/bills/${id}/sample`, { method: "POST", body: fd }); }
-          await api(`/api/admin/bills/${id}/review`, { json: { approve: btn.dataset.act === "ok", notes: row.querySelector(".notes").value, useOriginalAsSample: !f && row.querySelector(".useS").checked } });
+          if (f && act === "ok") { const fd = new FormData(); fd.append("file", f); await api(`/api/admin/bills/${id}/sample`, { method: "POST", body: fd }); }
+          await api(`/api/admin/bills/${id}/review`, { json: { approve: act === "ok", notes: row.querySelector(".notes").value, needLevel: row.querySelector(".needSel").value, useOriginalAsSample: !f && row.querySelector(".useS").checked } });
         }
-        loadAdmin();
-      } catch (err) { toast(errText(err)); }
-    }));
+        adminBills(body);
+      };
+      if (btn.dataset.act === "unpub" || btn.dataset.act === "no") arm(btn, run);
+      else btn.onclick = () => run().catch((e) => toast(errText(e)));
+    });
   });
+}
+async function adminDonations(body) {
+  const st = S.adminDonStatus;
+  const { donations } = await api("/api/admin/donations?status=" + st);
+  body.innerHTML = chips(DON_ST, st, "data-ds") + (donations.length ? donations.map((d) => `<div class="item" data-id="${esc(d.id)}">
+    <b>${esc(d.donor_name)}${d.anonymous ? ` <span class="tag">${esc(t("admin.anon"))}</span>` : ""}</b><b class="r">${esc(usd(d.amount_cents))} ${esc(coinOf(d.network))}</b>
+    <span class="full fine">${esc(d.donor_email)} · ${esc(fdate(d.created_at, true))}</span>
+    <span class="full fine" dir="ltr" style="overflow-wrap:anywhere">${esc(d.network)} → ${esc(d.address)}</span>
+    <span class="full" dir="ltr" style="overflow-wrap:anywhere">TX ${esc(d.tx_hash)}</span>
+    ${d.message ? `<span class="full">${esc(d.message)}</span>` : ""}
+    ${st === "all" ? `<span class="full">${stTag(d.status)}</span>` : ""}
+    ${d.distribution_year ? `<span class="full fine">${esc(t("fund.sharedIn", { y: d.distribution_year }))}</span>` : ""}
+    ${d.status === "pending_confirmation" ? `<div class="acts2"><label class="fld" style="flex:1"><span>${esc(t("admin.received"))}</span><input type="number" step="0.01" class="amt" value="${(d.amount_cents / 100).toFixed(2)}" dir="ltr"></label></div>
+      <div class="acts2"><input type="text" class="notes" placeholder="${esc(t("admin.notes"))}"><button class="btn sm" data-ok="1">${esc(t("admin.confirm"))}</button><button class="btn sm ghost" data-ok="">${esc(t("admin.decline"))}</button></div>` : ""}
+    </div>`).join("") : `<p class="fine">${esc(t("admin.empty"))}</p>`);
+  body.querySelectorAll("[data-ds]").forEach((b) => (b.onclick = () => { S.adminDonStatus = b.dataset.ds; adminDonations(body); }));
+  body.querySelectorAll(".item[data-id]").forEach((row) => row.querySelectorAll("[data-ok]").forEach((btn) => {
+    const run = async () => { await api(`/api/admin/donations/${encodeURIComponent(row.dataset.id)}`, { json: { confirm: !!btn.dataset.ok, amount: row.querySelector(".amt").value, notes: row.querySelector(".notes").value } }); adminDonations(body); };
+    if (btn.dataset.ok) btn.onclick = () => run().catch((e) => toast(errText(e))); else arm(btn, run);
+  }));
+}
+async function adminFund(body) {
+  const p = await api("/api/admin/pool"), c = p.cycle;
+  const kp = [["admin.fDonations", usd(c.donations_cents)], ["admin.fFee", usd(c.fee_cents)], ["admin.fCarry", usd(c.carry_in_cents)], ["admin.fAvailable", usd(c.available_cents)], ["admin.fPending", `${c.pending_count} · ${usd(c.pending_cents)}`]];
+  body.innerHTML = `<div class="kpis">${kp.map(([k, v]) => `<div class="kpi"><span>${esc(t(k, { fee: pct(c.fee_rate) }))}</span><strong>${esc(v)}</strong></div>`).join("")}</div>
+    <p class="fine">${esc(t("admin.fNext", { y: c.next.year, d: fdate(c.next.date, true) }))}</p>
+    <p class="fine">${p.feePaypal ? esc(t("admin.fFeeTo", { fee: pct(c.fee_rate), who: p.feePaypal })) : `<b>${esc(t("admin.fFeeMissing"))}</b>`}</p>
+    <h3 class="sub">${esc(t("admin.fPreview", { n: p.preview.bills.length, c: p.candidates }))}</h3>
+    ${p.preview.bills.map((b) => `<div class="item"><b>${esc(b.owner_name)} · ${esc(b.issuer)}</b><b class="r">${esc(usd(b.amount_cents))}</b>
+      <span>${esc(typeName(b.bill_type))} · ${esc(b.need_level)} ${esc(t("need." + b.need_level))}</span><span class="r">${esc(b.due_date)}</span></div>`).join("") || `<p class="fine">${esc(t("admin.empty"))}</p>`}
+    <div class="kpis"><div class="kpi"><span>${esc(t("admin.fAllocated"))}</span><strong>${esc(usd(p.preview.allocated_cents))}</strong></div><div class="kpi"><span>${esc(t("admin.fCarryOut"))}</span><strong>${esc(usd(p.preview.carry_out_cents))}</strong></div></div>
+    ${c.next.due ? "" : `<p class="fine">${esc(t("admin.fEarly"))}</p>`}
+    <button class="btn yel" id="distBtn"${c.available_cents > 0 ? "" : " disabled"}>${esc(t("admin.fRun", { y: c.next.year }))}</button>
+    <h3 class="sub">${esc(t("admin.fHistory"))}</h3>
+    ${p.history.map((h) => `<div class="item" data-id="${esc(h.id)}"><b>${esc(h.year)}</b><b class="r">${esc(usd(h.allocated_cents))}</b>
+      <span>${esc(t("admin.fBills", { n: h.bills_count }))} · ${esc(t("admin.fDonations"))} ${esc(usd(h.donations_cents))}</span><span class="r">${stTag(h.fee_status)}</span>
+      <span class="full fine">${esc(t("admin.fFee", { fee: pct(c.fee_rate) }))}: ${esc(usd(h.fee_cents))} · ${esc(t("admin.fCarryOut"))}: ${esc(usd(h.carry_out_cents))}${h.fee_reference ? " · " + esc(t("ref")) + " " + esc(h.fee_reference) : ""}</span>
+      ${h.fee_status === "pending" ? `<div class="acts2"><input type="text" class="ref" placeholder="${esc(t("admin.fFeeRef"))}"><button class="btn sm" data-fee="1">${esc(t("admin.fFeeSent"))}</button></div>` : ""}</div>`).join("") || `<p class="fine">${esc(t("admin.empty"))}</p>`}`;
+  arm($("distBtn"), async () => { const d = await api("/api/admin/pool/distribute", { json: { year: c.next.year, early: !c.next.due } }); toast(t("admin.fDone", { n: d.distribution.bills_count })); adminFund(body); });
+  body.querySelectorAll("[data-fee]").forEach((btn) => (btn.onclick = async () => {
+    const row = btn.closest(".item");
+    try { await api(`/api/admin/distributions/${encodeURIComponent(row.dataset.id)}/fee`, { json: { reference: row.querySelector(".ref").value } }); adminFund(body); } catch (e) { toast(errText(e)); }
+  }));
+}
+async function adminCrypto(body) {
+  const { payments } = await api("/api/admin/crypto");
+  body.innerHTML = payments.length ? payments.map((p) => `<div class="item"><b>${esc(p.issuer)}</b><b class="r">${esc((p.total_cents / 100).toFixed(2))}</b>
+    <span class="full fine" dir="ltr">${esc(p.funding_source)} → ${esc(p.address)}</span><span class="full" dir="ltr" style="overflow-wrap:anywhere">TX ${esc(p.paypal_capture_id)}</span>
+    <span class="full fine">${esc(p.payer_email)}</span>
+    <div class="acts2"><button class="btn sm" data-c="${esc(p.id)}" data-ok="1">${esc(t("admin.confirm"))}</button><button class="btn sm ghost" data-c="${esc(p.id)}" data-ok="">${esc(t("admin.decline"))}</button></div></div>`).join("")
+    : `<p class="fine">${esc(t("admin.empty"))}</p>`;
+  body.querySelectorAll("[data-c]").forEach((b) => (b.onclick = async () => { await api(`/api/admin/payments/${encodeURIComponent(b.dataset.c)}/crypto`, { json: { confirm: !!b.dataset.ok } }); adminCrypto(body); }));
+}
+async function adminUsers(body) {
+  const { users } = await api("/api/admin/users?q=" + encodeURIComponent(S.adminQ));
+  body.innerHTML = users.length ? users.map((u) => `<div class="item"><b>${esc(u.name)}${u.is_admin ? ` <span class="tag ok">${esc(t("navAdmin"))}</span>` : ""}</b><span class="r tag">${esc(t("role." + u.role))}</span>
+    <span class="full fine">${esc(u.email)}${u.phone ? " · " + esc(u.phone) : ""} · ${esc([u.city, u.country].filter(Boolean).join(", "))}</span>
+    <span class="full fine">${esc(t("admin.uStats", { b: u.bills, p: usd(u.paid_cents), d: usd(u.donated_cents) }))} · ${esc(fdate(u.created_at, true))}</span></div>`).join("")
+    : `<p class="fine">${esc(t("admin.empty"))}</p>`;
+  searchBox(body, () => adminUsers(body));
+}
+async function adminSummary(body) {
+  const s = await api("/api/admin/summary");
+  const k = [["admin.users", String(s.users)], ["admin.payments", String(s.payments.n)], ["admin.volume", usd(s.payments.total)], ["admin.revenue", usd(s.payments.fees)], ["admin.processing", usd(s.payments.proc)],
+    ["admin.fFeesTotal", usd(s.pool.fees_total_cents)], ["admin.fFeesSent", usd(s.pool.fees_sent_cents)], ["admin.fAvailable", usd(s.pool.available_cents)]];
+  body.innerHTML = `<div class="kpis">${k.map(([a, v]) => `<div class="kpi"><span>${esc(t(a, { fee: pct(s.pool.fee_rate) }))}</span><strong>${esc(v)}</strong></div>`).join("")}</div>
+    <div class="list">${Object.entries(s.bills).map(([a, n]) => `<div class="item"><span>${stTag(a)}</span><b class="r">${n}</b></div>`).join("")}</div>`;
 }
 
 // ---------- inicio
 (async () => {
+  try { S.cfg = await api("/api/config"); } catch (e) { S.cfg = { methods: { usd: "PayPal" }, cryptoNetworks: [], donationWallets: {}, billTypes: [], paypalMode: "mock", poolFeeRate: 0.1 }; }
+  try { S.user = (await api("/api/me")).user; } catch (e) {}
+  if (S.user?.lang && LANGS[S.user.lang]) S.lang = S.user.lang;
   applyLang();
-  try { S.cfg = await api("/api/config"); S.user = (await api("/api/me")).user; } catch (e) { S.cfg = S.cfg || { methods: { usd: "PayPal" }, cryptoNetworks: [], paypalMode: "mock" }; }
-  if (S.user) enterApp(); else showAuth();
+  if (S.user) enterApp(); else showLanding();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 })();
 }
