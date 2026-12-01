@@ -65,7 +65,11 @@ app.post("/api/paypal/webhook", express.raw({ type: "*/*", limit: "1mb" }), asyn
 });
 
 app.use(express.json({ limit: "100kb" }));
-app.use(express.static(path.join(__dirname, "..", "public"), { maxAge: "1h" }));
+app.use(express.static(path.join(__dirname, "..", "public"), {
+  maxAge: "1h",
+  // el HTML y el service worker siempre se revalidan para que una versión nueva llegue enseguida
+  setHeaders: (res, p) => { if (/\.(html|webmanifest)$|sw\.js$/.test(p)) res.setHeader("Cache-Control", "no-cache"); },
+}));
 
 // ---------- utilidades
 const fail = (res, code, status = 400) => res.status(status).json({ error: code });
@@ -471,7 +475,7 @@ app.get("/api/admin/users", admin, (req, res) => {
 });
 
 app.use("/api", (req, res) => fail(res, "not_found", 404));
-app.use((req, res) => res.sendFile(path.join(__dirname, "..", "public", "index.html")));
+app.use((req, res) => { res.setHeader("Cache-Control", "no-cache"); res.sendFile(path.join(__dirname, "..", "public", "index.html")); });
 
 if (require.main === module) {
   app.listen(C.PORT, () => console.log(`Mecenas en http://localhost:${C.PORT} (PayPal: ${C.PAYPAL_MODE})`));
