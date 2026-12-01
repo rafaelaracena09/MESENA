@@ -61,7 +61,7 @@ window.I18N = {
       typesTitle: "Bills you can help with",
       faqTitle: "Questions",
       finalTitle: "One bill can keep the lights on.",
-      footer: "Mecenas is a mediation platform in beta operated by {op}, from the Dominican Republic. Payments and donations to Mecenas are not tax-deductible.",
+      terms: "Terms of use and privacy", footer: "Mecenas is a mediation platform in beta operated by {op}, from the Dominican Republic. Payments and donations to Mecenas are not tax-deductible.",
     },
     fund: {
       eyebrow: "Mecenas Fund", title: "Mecenas Fund",
@@ -97,7 +97,7 @@ window.I18N = {
       fEarly: "The distribution date has not arrived yet. You can still run it early.", fRun: "Distribute the {y} Fund", fHistory: "Past distributions",
       fBills: "{n} bills", fFeeRef: "PayPal transfer ID", fFeeSent: "Mark fee as sent", fDone: "Done: {n} bills paid by the Fund. Now pay each issuer under Bills → Paid by a patron.",
       uStats: "{b} bills · paid {p} · donated {d}",
-      payments: "Direct payments", volume: "Total charged", revenue: "Service fees", processing: "Processing costs", users: "Users", fFeesTotal: "Fund fees earned", fFeesSent: "Fund fees sent to PayPal" },
+      payments: "Direct payments", income: "Platform income", goalTitle: "Goals", goal_server: "Pay the server (US$7/month, keeps data permanently)", goal_ads: "Pay for stronger advertising", goalReached: "Goal reached: time to do it", goalLeft: "{v} to go", volume: "Total charged", revenue: "Service fees", processing: "Processing costs", users: "Users", fFeesTotal: "Fund fees earned", fFeesSent: "Fund fees sent to PayPal" },
     err: { auth_required: "Please sign in.", invalid_fields: "Please complete every field correctly.", email_taken: "That email already has an account.", bad_credentials: "Wrong email or password.",
       file_required: "Attach the bill.", file_too_large: "The file is too large (5 MB max).", amount_too_high: "That amount is above the per-bill limit.", amount_too_low: "The minimum donation is US$1.",
       bill_unavailable: "Someone else is paying this bill right now.", paypal_error: "PayPal is not responding. Try again.", capture_failed: "The payment did not go through.",
@@ -166,7 +166,7 @@ window.I18N = {
       typesTitle: "فواتير يمكنك المساعدة فيها",
       faqTitle: "أسئلة",
       finalTitle: "فاتورة واحدة قد تُبقي النور مضاءً.",
-      footer: "ميسيناس منصة وساطة في مرحلة تجريبية تديرها {op} من جمهورية الدومينيكان. المدفوعات والتبرعات لميسيناس غير قابلة للخصم الضريبي.",
+      terms: "شروط الاستخدام والخصوصية", footer: "ميسيناس منصة وساطة في مرحلة تجريبية تديرها {op} من جمهورية الدومينيكان. المدفوعات والتبرعات لميسيناس غير قابلة للخصم الضريبي.",
     },
     fund: {
       eyebrow: "صندوق ميسيناس", title: "صندوق ميسيناس",
@@ -270,7 +270,7 @@ window.I18N = {
       typesTitle: "Contas que você pode ajudar a pagar",
       faqTitle: "Perguntas",
       finalTitle: "Uma conta pode manter a luz acesa.",
-      footer: "Mecenas é uma plataforma de intermediação em fase beta operada por {op}, a partir da República Dominicana. Pagamentos e doações ao Mecenas não são dedutíveis de impostos.",
+      terms: "Termos de uso e privacidade", footer: "Mecenas é uma plataforma de intermediação em fase beta operada por {op}, a partir da República Dominicana. Pagamentos e doações ao Mecenas não são dedutíveis de impostos.",
     },
     fund: {
       eyebrow: "Fundo Mecenas", title: "Fundo Mecenas",
@@ -374,7 +374,7 @@ window.I18N = {
       typesTitle: "Les factures que vous pouvez aider à payer",
       faqTitle: "Questions",
       finalTitle: "Une facture peut garder la lumière allumée.",
-      footer: "Mecenas est une plateforme d'intermédiation en version bêta exploitée par {op}, depuis la République dominicaine. Les paiements et dons à Mecenas ne sont pas déductibles des impôts.",
+      terms: "Conditions et confidentialité", footer: "Mecenas est une plateforme d'intermédiation en version bêta exploitée par {op}, depuis la République dominicaine. Les paiements et dons à Mecenas ne sont pas déductibles des impôts.",
     },
     fund: {
       eyebrow: "Fonds Mecenas", title: "Fonds Mecenas",

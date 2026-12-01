@@ -54,7 +54,10 @@ module.exports = {
   // Dirección BTC para donar (única opción cripto). Se agrega como enlace bitcoin: con copia de la dirección.
   DONATION_BTC_ADDRESS: env.DONATION_BTC_ADDRESS || "",
   DONATION_ETH_ADDRESS: env.DONATION_ETH_ADDRESS || "", // red Ethereum (ERC-20)
-  OPERATOR_NAME: env.OPERATOR_NAME || "Luxeloot", // empresa que opera Mecenas (se muestra en la portada y en los enlaces)
+  OPERATOR_NAME: env.OPERATOR_NAME || "Luxeloot",
+  CONTACT_EMAIL: env.CONTACT_EMAIL || "", // correo de contacto público (opcional)
+  // Metas de ingresos de la plataforma (centavos): pagar servidor y luego publicidad
+  MILESTONES: (() => { try { return JSON.parse(env.MILESTONES || '[{"cents":10000,"key":"server","cost":"US$7/mo"},{"cents":100000,"key":"ads","cost":""}]'); } catch (e) { return []; } })(), // empresa que opera Mecenas (se muestra en la portada y en los enlaces)
   POOL_FEE_RATE: num(env.POOL_FEE_RATE, 0.10), // 10 % de lo que genera el fondo
   POOL_FEE_PAYPAL: env.POOL_FEE_PAYPAL || "", // cuenta PayPal que recibe ese 10 %
   POOL_DISTRIBUTION_DATE: env.POOL_DISTRIBUTION_DATE || "12-15", // MM-DD, una vez al año

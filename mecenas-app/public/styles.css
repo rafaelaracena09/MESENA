@@ -193,3 +193,4 @@ button.brand{background:none;border:0;padding:0;cursor:pointer;color:inherit;fon
 .tog input{flex:none}
 .links{display:grid;gap:8px;margin-top:12px}.links .btn{display:grid;place-items:center;text-decoration:none}
 .amtrow{display:flex;gap:6px}.amtrow input{flex:1}.amtrow select{font-size:16px;padding:0 8px;border:1px solid var(--line);border-radius:10px;background:var(--card)}.btcbox{display:grid;gap:6px;border:1px solid var(--line);border-radius:14px;padding:10px;background:var(--card)}.btcbox .btn{display:grid;place-items:center;text-decoration:none}
+.bar{height:8px;border-radius:99px;background:var(--plane);overflow:hidden}.bar i{display:block;height:100%;background:var(--yel);border-right:1px solid #111}.legal h2{font-size:20px;margin:24px 0 6px}.legal p{color:var(--ink)}

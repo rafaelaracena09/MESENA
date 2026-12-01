@@ -421,7 +421,11 @@ app.get("/api/admin/summary", admin, (req, res) => {
   const c = Object.fromEntries(db.prepare("SELECT status, COUNT(*) n FROM bills GROUP BY status").all().map((r) => [r.status, r.n]));
   const poolFees = db.prepare("SELECT COALESCE(SUM(fee_cents),0) total, COALESCE(SUM(CASE WHEN fee_status='sent' THEN fee_cents ELSE 0 END),0) sent FROM distributions").get();
   const users = db.prepare("SELECT COUNT(*) n FROM users").get().n;
-  res.json({ payments: s, bills: c, pool: { ...pool.cycle(), fees_total_cents: poolFees.total, fees_sent_cents: poolFees.sent }, users });
+  const cyc = pool.cycle();
+  // ingresos de la plataforma: comisión del 3 % cobrada + 10 % de repartos hechos + 10 % acumulado del ciclo actual
+  const income = s.fees + poolFees.total + cyc.fee_cents;
+  const milestones = C.MILESTONES.map((m) => ({ ...m, reached: income >= m.cents }));
+  res.json({ payments: s, bills: c, pool: { ...cyc, fees_total_cents: poolFees.total, fees_sent_cents: poolFees.sent }, users, income_cents: income, milestones });
 });
 
 // donaciones al fondo
@@ -481,6 +485,28 @@ app.get("/api/admin/users", admin, (req, res) => {
     (SELECT COALESCE(SUM(amount_cents),0) FROM donations d WHERE d.user_id=u.id AND d.status='confirmed') donated_cents
     FROM users u WHERE u.name LIKE ? OR u.email LIKE ? OR u.city LIKE ? ORDER BY u.created_at DESC LIMIT 300`).all(q, q, q);
   res.json({ users: rows });
+});
+
+// ---------- páginas públicas: términos, robots y sitemap
+const pageUrl = () => C.PUBLIC_URL.startsWith("http://localhost") ? "https://mesena.onrender.com" : C.PUBLIC_URL;
+app.get("/robots.txt", (req, res) => res.type("text/plain").send(`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${pageUrl()}/sitemap.xml\n`));
+app.get("/sitemap.xml", (req, res) => res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${pageUrl()}/</loc></url><url><loc>${pageUrl()}/terms</loc></url></urlset>`));
+app.get("/terms", (req, res) => {
+  const op = C.OPERATOR_NAME.replace(/[<>&"]/g, ""), fee = Math.round(C.POOL_FEE_RATE * 100), svc = Math.round(C.FEE_RATE * 100);
+  const contact = C.CONTACT_EMAIL ? `by email at <a href="mailto:${C.CONTACT_EMAIL.replace(/[<>"]/g, "")}">${C.CONTACT_EMAIL.replace(/[<>"]/g, "")}</a>` : "through the support contact shown in the app";
+  res.setHeader("Cache-Control", "no-cache");
+  res.type("html").send(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Terms and Privacy · Mecenas</title><link rel="stylesheet" href="/styles.css?v=6"></head>
+<body><main class="landing legal" style="max-width:760px;margin:0 auto;padding:24px 16px 60px">
+<p><a href="/">← Mecenas</a></p><h1>Terms of use and privacy</h1><p class="fine">Last updated: ${new Date().toISOString().slice(0, 10)} · Beta version</p>
+<h2>Who operates Mecenas</h2><p>Mecenas is a mediation platform operated by ${op}, from the Dominican Republic. You can contact us ${contact}.</p>
+<h2>What Mecenas does</h2><p>People post real bills. Before a bill is shown, we try to confirm it with the issuing company. Patrons can pay a bill, and we pay the issuing company directly. Money for a bill is never sent to the person who posted it.</p>
+<h2>Fees</h2><p>When you pay a bill directly, you see the bill amount, a service fee (${svc}% for Mecenas plus the card or PayPal processing cost) and the total before you pay.</p>
+<h2>The Mecenas Fund</h2><p>Donations to the Fund (PayPal, card, Bitcoin or Ethereum) are pooled. Once a year we pay complete verified bills, starting with the highest level of need and the nearest due date, until the Fund runs out; anything left carries into the next year. ${fee}% of what the Fund collects goes to ${op} as a platform fee. Mecenas is not a registered charity: payments and donations are not tax-deductible. Crypto donations are only valid on the network shown next to each address; funds sent on another network may be lost.</p>
+<h2>Your responsibilities</h2><p>Post only real bills in your own name or that you are authorized to share. Do not post false or altered documents. We may reject or remove any bill or account at our discretion.</p>
+<h2>Privacy</h2><p>We store your name, email, city, country and optional phone and bio, the bills you upload and your payment and donation records. Bill images are shown publicly only after we hide personal data, or with your consent. We use this data to run Mecenas and to verify bills with issuers. We do not sell your data. Payments are processed by PayPal; crypto transfers happen on public blockchains. You can ask us to delete your account and data at any time.</p>
+<h2>Beta</h2><p>Mecenas is in beta. Features may change and the service may be interrupted. Use is at your own risk, to the extent permitted by law.</p>
+</main></body></html>`);
 });
 
 app.use("/api", (req, res) => fail(res, "not_found", 404));

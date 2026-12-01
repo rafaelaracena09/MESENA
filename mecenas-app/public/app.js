@@ -616,6 +616,9 @@ async function adminSummary(body) {
   const k = [["admin.users", String(s.users)], ["admin.payments", String(s.payments.n)], ["admin.volume", usd(s.payments.total)], ["admin.revenue", usd(s.payments.fees)], ["admin.processing", usd(s.payments.proc)],
     ["admin.fFeesTotal", usd(s.pool.fees_total_cents)], ["admin.fFeesSent", usd(s.pool.fees_sent_cents)], ["admin.fAvailable", usd(s.pool.available_cents)]];
   body.innerHTML = `<div class="kpis">${k.map(([a, v]) => `<div class="kpi"><span>${esc(t(a, { fee: pct(s.pool.fee_rate) }))}</span><strong>${esc(v)}</strong></div>`).join("")}</div>
+    <h3 class="sub">${esc(t("admin.goalTitle"))} · ${esc(t("admin.income"))}: ${esc(usd(s.income_cents))}</h3>
+    ${(s.milestones || []).map((m) => `<div class="item goal${m.reached ? " done" : ""}"><b>${esc(usd(m.cents))}</b><span class="r tag${m.reached ? " ok" : ""}">${esc(m.reached ? t("admin.goalReached") : t("admin.goalLeft", { v: usd(m.cents - s.income_cents) }))}</span>
+      <span class="full">${esc(t("admin.goal_" + m.key))}</span><span class="full bar"><i style="width:${Math.min(100, Math.round((s.income_cents / m.cents) * 100))}%"></i></span></div>`).join("")}
     <div class="list">${Object.entries(s.bills).map(([a, n]) => `<div class="item"><span>${stTag(a)}</span><b class="r">${n}</b></div>`).join("")}</div>`;
 }
 
