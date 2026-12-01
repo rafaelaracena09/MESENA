@@ -13,6 +13,7 @@ const db = require("./db");
 const { quote, METHODS } = require("./fees");
 const paypal = require("./paypal");
 const pool = require("./pool");
+if (C.DONATION_BTC_ADDRESS) C.DONATION_LINKS["Bitcoin (BTC)"] = "bitcoin:" + C.DONATION_BTC_ADDRESS;
 
 const app = express();
 const uid = () => crypto.randomUUID();
@@ -192,21 +193,25 @@ app.get("/api/stats", (req, res) => {
 
 // ---------- donaciones al fondo anual
 app.post("/api/donations", auth, (req, res) => {
-  const { network, amount, txHash, message, anonymous } = req.body || {};
+  const { network, amount, txHash, message, anonymous, unit, usdEstimate } = req.body || {};
   const viaLink = !!C.DONATION_LINKS[network];
   if (!viaLink && (Object.keys(C.DONATION_LINKS).length || !C.DONATION_WALLETS[network])) return fail(res, "invalid_network");
-  const cents = Math.round(Number(amount) * 100);
-  if (!(cents >= C.MIN_DONATION_CENTS)) return fail(res, "amount_too_low");
+  // En BTC se acepta cualquier monto; el administrador fija el valor en USD al confirmar.
+  const isBtc = unit === "BTC";
+  const btc = isBtc ? Number(amount) : 0;
+  if (isBtc && !(btc > 0 && btc < 100)) return fail(res, "invalid_fields");
+  const cents = isBtc ? Math.max(1, Math.round(Number(usdEstimate || 0) * 100)) : Math.round(Number(amount) * 100);
+  if (!isBtc && !(cents >= C.MIN_DONATION_CENTS)) return fail(res, "amount_too_low");
   const tx = String(txHash || "").trim();
   if (!(viaLink ? /^[A-Za-z0-9-]{6,120}$/ : /^[A-Za-z0-9]{20,120}$/).test(tx)) return fail(res, "invalid_tx");
   if (db.prepare("SELECT 1 FROM donations WHERE tx_hash=?").get(tx)) return fail(res, "tx_used", 409);
   const id = uid();
-  db.prepare("INSERT INTO donations (id,user_id,network,amount_cents,tx_hash,message,anonymous) VALUES (?,?,?,?,?,?,?)")
-    .run(id, req.user.id, network, cents, tx, String(message || "").trim().slice(0, 200), anonymous ? 1 : 0);
+  db.prepare("INSERT INTO donations (id,user_id,network,amount_cents,amount_btc,tx_hash,message,anonymous) VALUES (?,?,?,?,?,?,?,?)")
+    .run(id, req.user.id, network, cents, isBtc ? String(btc) : "", tx, String(message || "").trim().slice(0, 200), anonymous ? 1 : 0);
   res.json({ id });
 });
 app.get("/api/donations/mine", auth, (req, res) => {
-  const rows = db.prepare(`SELECT d.id,d.network,d.amount_cents,d.tx_hash,d.status,d.anonymous,d.created_at,d.review_notes,x.year distribution_year
+  const rows = db.prepare(`SELECT d.id,d.network,d.amount_cents,d.amount_btc,d.tx_hash,d.status,d.anonymous,d.created_at,d.review_notes,x.year distribution_year
     FROM donations d LEFT JOIN distributions x ON x.id=d.distribution_id WHERE d.user_id=? ORDER BY d.created_at DESC`).all(req.user.id);
   res.json({ donations: rows });
 });

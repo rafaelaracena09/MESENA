@@ -113,5 +113,6 @@ addCol("users", "anon_default", "INTEGER NOT NULL DEFAULT 0");
 addCol("bills", "need_level", "INTEGER NOT NULL DEFAULT 3"); // 1 (baja) a 5 (urgente)
 addCol("bills", "household_size", "INTEGER NOT NULL DEFAULT 0");
 addCol("payments", "distribution_id", "TEXT");
+addCol("donations", "amount_btc", "TEXT NOT NULL DEFAULT ''"); // monto en BTC declarado por el donante
 
 module.exports = db;

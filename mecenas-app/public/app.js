@@ -360,7 +360,14 @@ async function loadFund() {
   const links = Object.entries(S.cfg.donationLinks || {});
   const useLinks = links.length > 0;
   const nets = useLinks ? links.map(([n]) => n) : Object.keys(S.cfg.donationWallets || {});
-  $("dLinks").innerHTML = links.map(([n, u]) => `<a class="btn yel" href="${esc(u)}" target="_blank" rel="noopener">${esc(t("fund.donateWith", { m: n }))}</a>`).join("");
+  $("dLinks").innerHTML = links.map(([n, u]) => u.startsWith("bitcoin:")
+    ? `<div class="btcbox"><a class="btn" href="${esc(u)}">${esc(t("fund.donateWith", { m: n }))}</a>
+        <p class="fine" style="margin:0">${esc(t("fund.btcNote"))}</p>
+        <div class="addr"><code dir="ltr">${esc(u.slice(8))}</code><button class="btn sm ghost" type="button" data-copy="${esc(u.slice(8))}">${esc(t("copy"))}</button></div></div>`
+    : `<a class="btn yel" href="${esc(u)}" target="_blank" rel="noopener">${esc(t("fund.donateWith", { m: n }))}</a>`).join("");
+  $("dLinks").querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => navigator.clipboard?.writeText(b.dataset.copy).then(() => (b.textContent = t("copied"))).catch(() => {})));
+  const syncUnit = () => { const btc = /bitcoin|btc/i.test($("dNet").value); $("dUnit").hidden = !btc; if (!btc) $("dUnit").value = "USD"; };
+  $("dNet").addEventListener("change", syncUnit);
   $("dRegTitle").hidden = $("dRegNote").hidden = !useLinks;
   $("dAddrBox").hidden = useLinks;
   $("dHashLbl").textContent = t(useLinks ? "fund.reference" : "txHash");
@@ -371,12 +378,13 @@ async function loadFund() {
     $("dNet").innerHTML = nets.map((n) => `<option>${esc(n)}</option>`).join("");
     if (nets.includes(cur)) $("dNet").value = cur;
     if (!useLinks) showAddr();
+    syncUnit();
   }
   if (S.user?.anon_default) $("dAnon").checked = true;
   const { donations } = await api("/api/donations/mine");
   $("dMine").innerHTML = donations.length ? donations.map(donItem).join("") : `<p class="fine">${esc(t("fund.none"))}</p>`;
 }
-const donItem = (d) => `<div class="item"><b>${esc(usd(d.amount_cents))} ${esc(coinOf(d.network))}</b><span class="r">${stTag(d.status)}</span>
+const donItem = (d) => `<div class="item"><b>${d.amount_btc ? esc(d.amount_btc + " BTC") : esc(usd(d.amount_cents)) + " " + esc(coinOf(d.network))}</b><span class="r">${stTag(d.status)}</span>
   <span class="full fine" dir="ltr" style="overflow-wrap:anywhere">${esc(d.network)} · ${esc(String(d.tx_hash).slice(0, 20))}</span>
   <span class="full fine">${esc(fdate(d.created_at, true))}${d.distribution_year ? " · " + esc(t("fund.sharedIn", { y: d.distribution_year })) : ""}${d.review_notes ? " · " + esc(d.review_notes) : ""}</span></div>`;
 function showAddr() { const a = (S.cfg.donationWallets || {})[$("dNet").value] || ""; $("dAddr").textContent = a; $("dCopy").textContent = t("copy"); }
@@ -386,7 +394,7 @@ $("fDonate").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!$("dAgree").checked) { $("dErr").hidden = false; $("dErr").textContent = t("err.must_agree"); return; }
   try {
-    await api("/api/donations", { json: { network: $("dNet").value, amount: $("dAmt").value, txHash: $("dHash").value.trim(), message: $("dMsg").value, anonymous: $("dAnon").checked } });
+    await api("/api/donations", { json: { network: $("dNet").value, amount: $("dAmt").value, unit: $("dUnit").value, txHash: $("dHash").value.trim(), message: $("dMsg").value, anonymous: $("dAnon").checked } });
     e.target.reset(); $("dErr").hidden = true; if (!Object.keys(S.cfg.donationLinks || {}).length) showAddr();
     toast(t("fund.thanks")); loadFund();
   } catch (err) { $("dErr").hidden = false; $("dErr").textContent = errText(err); }
@@ -546,14 +554,14 @@ async function adminDonations(body) {
   const st = S.adminDonStatus;
   const { donations } = await api("/api/admin/donations?status=" + st);
   body.innerHTML = chips(DON_ST, st, "data-ds") + (donations.length ? donations.map((d) => `<div class="item" data-id="${esc(d.id)}">
-    <b>${esc(d.donor_name)}${d.anonymous ? ` <span class="tag">${esc(t("admin.anon"))}</span>` : ""}</b><b class="r">${esc(usd(d.amount_cents))} ${esc(coinOf(d.network))}</b>
+    <b>${esc(d.donor_name)}${d.anonymous ? ` <span class="tag">${esc(t("admin.anon"))}</span>` : ""}</b><b class="r">${d.amount_btc ? esc(d.amount_btc + " BTC") : esc(usd(d.amount_cents)) + " " + esc(coinOf(d.network))}</b>
     <span class="full fine">${esc(d.donor_email)} · ${esc(fdate(d.created_at, true))}</span>
     <span class="full fine" dir="ltr" style="overflow-wrap:anywhere">${esc(d.network)} → ${esc(d.address)}</span>
     <span class="full" dir="ltr" style="overflow-wrap:anywhere">TX ${esc(d.tx_hash)}</span>
     ${d.message ? `<span class="full">${esc(d.message)}</span>` : ""}
     ${st === "all" ? `<span class="full">${stTag(d.status)}</span>` : ""}
     ${d.distribution_year ? `<span class="full fine">${esc(t("fund.sharedIn", { y: d.distribution_year }))}</span>` : ""}
-    ${d.status === "pending_confirmation" ? `<div class="acts2"><label class="fld" style="flex:1"><span>${esc(t("admin.received"))}</span><input type="number" step="0.01" class="amt" value="${(d.amount_cents / 100).toFixed(2)}" dir="ltr"></label></div>
+    ${d.status === "pending_confirmation" ? `<div class="acts2"><label class="fld" style="flex:1"><span>${esc(t("admin.received"))}</span><input type="number" step="0.01" class="amt" value="${d.amount_btc ? "" : (d.amount_cents / 100).toFixed(2)}" placeholder="USD" dir="ltr"></label></div>
       <div class="acts2"><input type="text" class="notes" placeholder="${esc(t("admin.notes"))}"><button class="btn sm" data-ok="1">${esc(t("admin.confirm"))}</button><button class="btn sm ghost" data-ok="">${esc(t("admin.decline"))}</button></div>` : ""}
     </div>`).join("") : `<p class="fine">${esc(t("admin.empty"))}</p>`);
   body.querySelectorAll("[data-ds]").forEach((b) => (b.onclick = () => { S.adminDonStatus = b.dataset.ds; adminDonations(body); }));
