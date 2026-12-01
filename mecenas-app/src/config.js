@@ -50,7 +50,7 @@ module.exports = {
   // Billeteras para donaciones (JSON como CRYPTO_WALLETS). Si no se define, usa CRYPTO_WALLETS.
   DONATION_WALLETS: (() => { try { return JSON.parse(env.DONATION_WALLETS || env.CRYPTO_WALLETS || "{}"); } catch (e) { return {}; } })(),
   // Donaciones solo por enlaces de pago (JSON nombre → URL). Si hay enlaces, no se muestran direcciones de billetera.
-  DONATION_LINKS: (() => { try { return JSON.parse(env.DONATION_LINKS || '{"PayPal or card":"https://www.paypal.com/ncp/payment/LJU8TJSM6JJEA"}'); } catch (e) { return {}; } })(),
+  DONATION_LINKS: (() => { try { return JSON.parse(env.DONATION_LINKS || '{"PayPal or card":"https://www.paypal.com/ncp/payment/LJU8TJSM6JJEA","Ko-fi":"https://ko-fi.com/mecenasfund"}'); } catch (e) { return {}; } })(),
   // Dirección BTC para donar (única opción cripto). Se agrega como enlace bitcoin: con copia de la dirección.
   DONATION_BTC_ADDRESS: env.DONATION_BTC_ADDRESS || "",
   DONATION_ETH_ADDRESS: env.DONATION_ETH_ADDRESS || "", // red Ethereum (ERC-20)
