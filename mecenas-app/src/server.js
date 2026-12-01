@@ -111,7 +111,9 @@ app.get("/api/config", (req, res) => res.json({
   usdToSar: C.USD_TO_SAR,
   maxBillCents: C.MAX_BILL_CENTS,
   billTypes: pool.BILL_TYPES,
-  donationWallets: C.DONATION_WALLETS,
+  donationLinks: C.DONATION_LINKS,
+  donationWallets: Object.keys(C.DONATION_LINKS).length ? {} : C.DONATION_WALLETS,
+  operator: C.OPERATOR_NAME,
   poolFeeRate: C.POOL_FEE_RATE,
   minDonationCents: C.MIN_DONATION_CENTS,
   nextDistribution: pool.nextDistribution(),
@@ -191,11 +193,12 @@ app.get("/api/stats", (req, res) => {
 // ---------- donaciones al fondo anual
 app.post("/api/donations", auth, (req, res) => {
   const { network, amount, txHash, message, anonymous } = req.body || {};
-  if (!C.DONATION_WALLETS[network]) return fail(res, "invalid_network");
+  const viaLink = !!C.DONATION_LINKS[network];
+  if (!viaLink && (Object.keys(C.DONATION_LINKS).length || !C.DONATION_WALLETS[network])) return fail(res, "invalid_network");
   const cents = Math.round(Number(amount) * 100);
   if (!(cents >= C.MIN_DONATION_CENTS)) return fail(res, "amount_too_low");
   const tx = String(txHash || "").trim();
-  if (!/^[A-Za-z0-9]{20,120}$/.test(tx)) return fail(res, "invalid_tx");
+  if (!(viaLink ? /^[A-Za-z0-9-]{6,120}$/ : /^[A-Za-z0-9]{20,120}$/).test(tx)) return fail(res, "invalid_tx");
   if (db.prepare("SELECT 1 FROM donations WHERE tx_hash=?").get(tx)) return fail(res, "tx_used", 409);
   const id = uid();
   db.prepare("INSERT INTO donations (id,user_id,network,amount_cents,tx_hash,message,anonymous) VALUES (?,?,?,?,?,?,?)")
@@ -420,7 +423,7 @@ app.get("/api/admin/donations", admin, (req, res) => {
   const st = String(req.query.status || "pending_confirmation");
   const rows = db.prepare(`SELECT d.*, u.name donor_name, u.email donor_email, x.year distribution_year FROM donations d JOIN users u ON u.id=d.user_id
     LEFT JOIN distributions x ON x.id=d.distribution_id WHERE (?='all' OR d.status=?) ORDER BY d.created_at ${st === "pending_confirmation" ? "ASC" : "DESC"} LIMIT 300`).all(st, st);
-  res.json({ donations: rows.map((r) => ({ ...r, address: C.DONATION_WALLETS[r.network] || "" })) });
+  res.json({ donations: rows.map((r) => ({ ...r, address: C.DONATION_WALLETS[r.network] || C.DONATION_LINKS[r.network] || "" })) });
 });
 app.post("/api/admin/donations/:id", admin, (req, res) => {
   const ok = !!req.body?.confirm;

@@ -49,6 +49,9 @@ module.exports = {
   // Fondo anual de donaciones en cripto
   // Billeteras para donaciones (JSON como CRYPTO_WALLETS). Si no se define, usa CRYPTO_WALLETS.
   DONATION_WALLETS: (() => { try { return JSON.parse(env.DONATION_WALLETS || env.CRYPTO_WALLETS || "{}"); } catch (e) { return {}; } })(),
+  // Donaciones solo por enlaces de pago (JSON nombre → URL). Si hay enlaces, no se muestran direcciones de billetera.
+  DONATION_LINKS: (() => { try { return JSON.parse(env.DONATION_LINKS || '{"PayPal or card":"https://www.paypal.com/ncp/payment/LJU8TJSM6JJEA"}'); } catch (e) { return {}; } })(),
+  OPERATOR_NAME: env.OPERATOR_NAME || "Luxeloot", // empresa que opera Mecenas (se muestra en la portada y en los enlaces)
   POOL_FEE_RATE: num(env.POOL_FEE_RATE, 0.10), // 10 % de lo que genera el fondo
   POOL_FEE_PAYPAL: env.POOL_FEE_PAYPAL || "", // cuenta PayPal que recibe ese 10 %
   POOL_DISTRIBUTION_DATE: env.POOL_DISTRIBUTION_DATE || "12-15", // MM-DD, una vez al año

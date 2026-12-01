@@ -113,6 +113,7 @@ async function renderLanding() {
     $("lFundFine").textContent = t("fund.fine", { fee: pct(s.pool_fee_rate) });
   }
   $("lTypes").innerHTML = (S.cfg?.billTypes || []).map((k) => `<span class="chip">${esc(typeName(k))}</span>`).join("");
+  $("lFooter").textContent = t("land.footer", { op: S.cfg?.operator || "Luxeloot" });
   $("lFaq").innerHTML = (t("faq") || []).map(([q, a]) => `<details><summary>${esc(q.replace("{fee}", pct(S.cfg?.poolFeeRate || 0.1)))}</summary><p>${esc(a.replace("{fee}", pct(S.cfg?.poolFeeRate || 0.1)))}</p></details>`).join("");
 }
 function fundKpis(cents, donors, next) {
@@ -356,30 +357,37 @@ async function loadFund() {
   $("fBox").innerHTML = fundKpis(s.pool_cents, s.pool_donors, s.next_distribution);
   $("fExplain").textContent = t("fund.explain", { fee, date: fdate(s.next_distribution.date, true) });
   $("dAgreeTxt").textContent = t("fund.agree", { fee });
-  const nets = Object.keys(S.cfg.donationWallets || {});
+  const links = Object.entries(S.cfg.donationLinks || {});
+  const useLinks = links.length > 0;
+  const nets = useLinks ? links.map(([n]) => n) : Object.keys(S.cfg.donationWallets || {});
+  $("dLinks").innerHTML = links.map(([n, u]) => `<a class="btn yel" href="${esc(u)}" target="_blank" rel="noopener">${esc(t("fund.donateWith", { m: n }))}</a>`).join("");
+  $("dRegTitle").hidden = $("dRegNote").hidden = !useLinks;
+  $("dAddrBox").hidden = useLinks;
+  $("dHashLbl").textContent = t(useLinks ? "fund.reference" : "txHash");
+  $("dNetLbl").textContent = t(useLinks ? "fund.paidWith" : "network");
   $("fDonate").hidden = !nets.length; $("dNoWallet").hidden = !!nets.length;
   if (nets.length) {
     const cur = $("dNet").value;
     $("dNet").innerHTML = nets.map((n) => `<option>${esc(n)}</option>`).join("");
     if (nets.includes(cur)) $("dNet").value = cur;
-    showAddr();
+    if (!useLinks) showAddr();
   }
   if (S.user?.anon_default) $("dAnon").checked = true;
   const { donations } = await api("/api/donations/mine");
   $("dMine").innerHTML = donations.length ? donations.map(donItem).join("") : `<p class="fine">${esc(t("fund.none"))}</p>`;
 }
 const donItem = (d) => `<div class="item"><b>${esc(usd(d.amount_cents))} ${esc(coinOf(d.network))}</b><span class="r">${stTag(d.status)}</span>
-  <span class="full fine" dir="ltr" style="overflow-wrap:anywhere">${esc(d.network)} · TX ${esc(String(d.tx_hash).slice(0, 18))}…</span>
+  <span class="full fine" dir="ltr" style="overflow-wrap:anywhere">${esc(d.network)} · ${esc(String(d.tx_hash).slice(0, 20))}</span>
   <span class="full fine">${esc(fdate(d.created_at, true))}${d.distribution_year ? " · " + esc(t("fund.sharedIn", { y: d.distribution_year })) : ""}${d.review_notes ? " · " + esc(d.review_notes) : ""}</span></div>`;
-function showAddr() { const a = S.cfg.donationWallets[$("dNet").value] || ""; $("dAddr").textContent = a; $("dCopy").textContent = t("copy"); }
-$("dNet").onchange = showAddr;
+function showAddr() { const a = (S.cfg.donationWallets || {})[$("dNet").value] || ""; $("dAddr").textContent = a; $("dCopy").textContent = t("copy"); }
+$("dNet").onchange = () => { if (!Object.keys(S.cfg.donationLinks || {}).length) showAddr(); };
 $("dCopy").onclick = () => navigator.clipboard?.writeText($("dAddr").textContent).then(() => ($("dCopy").textContent = t("copied"))).catch(() => {});
 $("fDonate").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!$("dAgree").checked) { $("dErr").hidden = false; $("dErr").textContent = t("err.must_agree"); return; }
   try {
     await api("/api/donations", { json: { network: $("dNet").value, amount: $("dAmt").value, txHash: $("dHash").value.trim(), message: $("dMsg").value, anonymous: $("dAnon").checked } });
-    e.target.reset(); $("dErr").hidden = true; showAddr();
+    e.target.reset(); $("dErr").hidden = true; if (!Object.keys(S.cfg.donationLinks || {}).length) showAddr();
     toast(t("fund.thanks")); loadFund();
   } catch (err) { $("dErr").hidden = false; $("dErr").textContent = errText(err); }
 });

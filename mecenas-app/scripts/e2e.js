@@ -1,6 +1,7 @@
 // Prueba de punta a punta en modo simulado (sin PayPal real).
 process.env.DATA_DIR = require("path").join(require("os").tmpdir(), "mecenas-e2e-" + Date.now());
 process.env.PAYPAL_MODE = "mock";
+process.env.DONATION_LINKS = "{}"; // las pruebas del fondo usan billeteras; el modo enlaces se prueba aparte
 process.env.CRYPTO_WALLETS = JSON.stringify({ "USDT (TRON TRC-20)": "TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE" });
 const assert = require("assert");
 const app = require("../src/server");
