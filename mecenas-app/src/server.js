@@ -188,7 +188,7 @@ app.get("/api/stats", (req, res) => {
     bills_paid: paid.n, paid_cents: paid.c,
     live_bills: db.prepare("SELECT COUNT(*) n FROM bills WHERE status='verified'").get().n,
     patrons: db.prepare("SELECT COUNT(DISTINCT payer_id) n FROM payments WHERE status='captured' AND method<>'pool'").get().n + c.donors,
-    pool_cents: c.donations_cents + c.carry_in_cents, pool_donors: c.donors, pool_fee_rate: c.fee_rate, next_distribution: c.next,
+    pool_cents: c.donations_cents + c.carry_in_cents, pool_goal_cents: C.FUND_GOAL_CENTS, pool_donors: c.donors, pool_fee_rate: c.fee_rate, next_distribution: c.next,
   });
 });
 

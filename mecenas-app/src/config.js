@@ -62,6 +62,7 @@ module.exports = {
   POOL_FEE_PAYPAL: env.POOL_FEE_PAYPAL || "", // cuenta PayPal que recibe ese 10 %
   POOL_DISTRIBUTION_DATE: env.POOL_DISTRIBUTION_DATE || "12-15", // MM-DD, una vez al año
   MIN_DONATION_CENTS: num(env.MIN_DONATION_CENTS, 100),
+  FUND_GOAL_CENTS: num(env.FUND_GOAL_CENTS, 100000), // meta pública del Fondo (barra de progreso en la portada)
 
   MAX_BILL_CENTS: num(env.MAX_BILL_CENTS, 100000), // US$1,000 por factura
   RESERVE_MINUTES: num(env.RESERVE_MINUTES, 15),

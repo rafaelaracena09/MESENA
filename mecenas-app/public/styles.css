@@ -148,6 +148,18 @@ button.brand{background:none;border:0;padding:0;cursor:pointer;color:inherit;fon
 .fund p{margin:0;max-width:40em;color:#d8d8d4}
 .fund .fine{color:#a9a9a3}
 .fund .btn.yel{width:auto;justify-self:start;padding:0 24px}
+.goalbar{margin:6px 0 14px;padding:14px;border-radius:14px;background:#1e1e1d;border:1px solid #3a3a37}
+#v-fund .goalbar{background:var(--card);border-color:var(--line)}
+.goaltop{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.goaltop strong{font-size:clamp(22px,4vw,30px);letter-spacing:-.01em}
+.goaltop span{color:#a9a9a3;font-size:14px;flex:1}
+#v-fund .goaltop span{color:var(--mute)}
+.goaltop b{font-size:15px}
+.goaltrack{height:12px;border-radius:99px;background:#3a3a37;overflow:hidden}
+#v-fund .goaltrack{background:var(--line)}
+.goaltrack i{display:block;height:100%;border-radius:99px;background:var(--yel);transition:width .6s}
+.fundcta{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.fundcta .btn{margin:0;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;line-height:1.2}
 .fundbox{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .fundbox div{border-radius:14px;padding:12px;background:var(--card);border:1px solid var(--line)}
 .fund .fundbox div{background:#1e1e1d;border-color:#3a3a37}

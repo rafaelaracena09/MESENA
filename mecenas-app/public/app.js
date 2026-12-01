@@ -110,11 +110,23 @@ async function renderLanding() {
     .map(([k, v]) => `<div><strong>${esc(v)}</strong><span>${esc(k)}</span></div>`).join("") : "";
   if (s) {
     $("lFund").innerHTML = fundKpis(s.pool_cents, s.pool_donors, s.next_distribution);
+    goalBar($("lGoal"), s.pool_cents, s.pool_goal_cents);
+    const link = Object.entries(S.cfg?.donationLinks || {}).find(([, u]) => /^https:/.test(u));
+    const now = $("lDonateNow");
+    now.hidden = !link;
+    if (link) { now.href = link[1]; now.textContent = t("fund.donateNow"); }
     $("lFundFine").textContent = t("fund.fine", { fee: pct(s.pool_fee_rate) });
   }
   $("lTypes").innerHTML = (S.cfg?.billTypes || []).map((k) => `<span class="chip">${esc(typeName(k))}</span>`).join("");
   $("lFooter").textContent = t("land.footer", { op: S.cfg?.operator || "Luxeloot" });
   $("lFaq").innerHTML = (t("faq") || []).map(([q, a]) => `<details><summary>${esc(q.replace("{fee}", pct(S.cfg?.poolFeeRate || 0.1)))}</summary><p>${esc(a.replace("{fee}", pct(S.cfg?.poolFeeRate || 0.1)))}</p></details>`).join("");
+}
+function goalBar(el, cents, goal) {
+  if (!el || !goal) { if (el) el.hidden = true; return; }
+  const p = Math.min(100, Math.round((cents / goal) * 100));
+  el.hidden = false;
+  el.innerHTML = `<div class="goaltop"><strong>${esc(usd0(cents))}</strong><span>${esc(t("fund.goalOf", { goal: usd0(goal) }))}</span><b>${p}%</b></div>
+    <div class="goaltrack" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><i style="width:${Math.max(p, cents > 0 ? 2 : 0)}%"></i></div>`;
 }
 function fundKpis(cents, donors, next) {
   return `<div><strong>${esc(usd0(cents))}</strong><span>${esc(t("fund.balance"))}</span></div>
@@ -355,6 +367,7 @@ async function loadFund() {
   const s = (S.stats = await api("/api/stats"));
   const fee = pct(s.pool_fee_rate);
   $("fBox").innerHTML = fundKpis(s.pool_cents, s.pool_donors, s.next_distribution);
+  goalBar($("fGoal"), s.pool_cents, s.pool_goal_cents);
   $("fExplain").textContent = t("fund.explain", { fee, date: fdate(s.next_distribution.date, true) });
   $("dAgreeTxt").textContent = t("fund.agree", { fee });
   const links = Object.entries(S.cfg.donationLinks || {});
