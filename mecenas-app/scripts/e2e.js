@@ -155,53 +155,6 @@ const jar = () => { let c = ""; return async (path, opts = {}) => {
   assert.strictEqual(sm.pool.fees_sent_cents, 6900);
   assert.strictEqual(sm.payments.n, 2, "el resumen de comisiones no cuenta los pagos del fondo");
 
-  // ---------- tienda
-  const guest = jar();
-  const cfgShop = (await guest("/api/shop/config")).body;
-  assert.strictEqual(cfgShop.payMode, "mock");
-  const prods = (await guest("/api/shop/products")).body.products;
-  assert.ok(prods.length >= 15, "catálogo base cargado");
-  const cheap = prods.find((p) => p.slug === "choc-chip-cookies-12oz"), fryer = prods.find((p) => p.slug === "air-fryer-6qt");
-  // el precio lo calcula el servidor, aunque el navegador mande otro
-  const qShop = (await guest("/api/shop/quote", { json: { items: [{ id: cheap.id, qty: 2, price_cents: 1 }] } })).body;
-  assert.strictEqual(qShop.subtotal_cents, cheap.price_cents * 2);
-  assert.strictEqual(qShop.shipping_cents, 599);
-  const ship = { name: "Lauren Ortiz", email: "lauren@x.com", address1: "12 Main St", city: "Austin", state: "TX", zip: "73301" };
-  assert.strictEqual((await guest("/api/shop/orders", { json: { ...ship, state: "ZZ", items: [{ id: cheap.id, qty: 1 }] } })).status, 400);
-  assert.strictEqual((await guest("/api/shop/orders", { json: { ...ship, items: [{ id: cheap.id, qty: 99 }] } })).body.error, "qty_limit");
-  const ord = (await guest("/api/shop/orders", { json: { ...ship, items: [{ id: fryer.id, qty: 1 }, { id: cheap.id, qty: 1 }] } })).body;
-  assert.strictEqual(ord.order.shipping_cents, 0, "envío gratis desde US$35");
-  assert.strictEqual(ord.order.fund_cents, Math.round((fryer.price_cents + cheap.price_cents) * 0.05));
-  assert.strictEqual((await jar()(`/api/shop/orders/${ord.order.id}?t=wrong`)).status, 404, "sin token no se ve el pedido");
-  await guest(`/api/shop/orders/${ord.order.id}/paypal`, { json: { token: ord.token } });
-  const paid = (await guest(`/api/shop/orders/${ord.order.id}/capture`, { json: { token: ord.token } })).body.order;
-  assert.strictEqual(paid.status, "paid");
-  const again = (await guest(`/api/shop/orders/${ord.order.id}/capture`, { json: { token: ord.token } })).body.order;
-  assert.strictEqual(again.status, "paid", "capturar dos veces no duplica");
-  const statsShop = (await jar()("/api/stats")).body;
-  assert.strictEqual(statsShop.pool_cents, 7100 + ord.order.fund_cents, "el aporte de la tienda entra al Fondo");
-  const adminProds = (await adm("/api/admin/shop/products")).body.products;
-  assert.strictEqual(adminProds.find((p) => p.id === fryer.id).stock, 99, "inventario descontado");
-  assert.strictEqual((await pat("/api/admin/shop/orders")).status, 403);
-  // pedido pagado por enlace: el admin lo confirma, lo envía y luego lo reembolsa
-  const ord2 = (await guest("/api/shop/orders", { json: { ...ship, items: [{ id: cheap.id, qty: 1 }] } })).body;
-  assert.strictEqual((await adm(`/api/admin/shop/orders/${ord2.order.id}/status`, { json: { status: "paid" } })).body.error, "reference_required");
-  assert.strictEqual((await adm(`/api/admin/shop/orders/${ord2.order.id}/status`, { json: { status: "paid", reference: "5TY12345" } })).body.order.status, "paid");
-  assert.strictEqual((await adm(`/api/admin/shop/orders/${ord2.order.id}/status`, { json: { status: "delivered" } })).status, 409);
-  assert.strictEqual((await adm(`/api/admin/shop/orders/${ord2.order.id}/status`, { json: { status: "shipped", tracking: "1Z999" } })).body.order.tracking, "1Z999");
-  await adm(`/api/admin/shop/orders/${ord2.order.id}/status`, { json: { status: "refunded" } });
-  assert.strictEqual((await jar()("/api/stats")).body.pool_cents, 7100 + ord.order.fund_cents, "el reembolso retira su aporte");
-  const sumShop = (await adm("/api/admin/shop/summary")).body;
-  assert.strictEqual(sumShop.sold.n, 1);
-  // crear y editar producto
-  const np = await adm("/api/admin/shop/products", { json: { slug: "Test Item", name_en: "Test item", category: "home", price_cents: 500 } });
-  assert.strictEqual(np.status, 200);
-  assert.strictEqual((await adm(`/api/admin/shop/products/${np.body.id}`, { method: "PUT", json: { active: false } })).status, 200);
-  assert.ok(!(await guest("/api/shop/products")).body.products.some((p) => p.id === np.body.id), "inactivo no se muestra");
-  const page = await fetch(base + "/shop/p/air-fryer-6qt");
-  assert.ok((await page.text()).includes("Mecenas Shop"));
-  console.log("OK: tienda — catálogo, precios del servidor, pedido, pago simulado, inventario, aporte al Fondo, reembolso y admin.");
-
   console.log("OK: fondo de donaciones, reparto por necesidad con 10 %, perfil, cifras públicas y usuarios.");
   console.log("OK: registro, verificación, feed, reserva, PayPal simulado, pago al emisor, cripto y resumen.");
   console.log("Comisiones cobradas:", sum.payments.fees / 100, "USD");

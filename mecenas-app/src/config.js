@@ -62,12 +62,6 @@ module.exports = {
   POOL_FEE_PAYPAL: env.POOL_FEE_PAYPAL || "", // cuenta PayPal que recibe ese 10 %
   POOL_DISTRIBUTION_DATE: env.POOL_DISTRIBUTION_DATE || "12-15", // MM-DD, una vez al año
   MIN_DONATION_CENTS: num(env.MIN_DONATION_CENTS, 100),
-  // Tienda (Mecenas Shop)
-  SHOP_FUND_RATE: num(env.SHOP_FUND_RATE, 0.05),          // % del subtotal de cada pedido pagado que va al Fondo
-  SHOP_SHIPPING_CENTS: num(env.SHOP_SHIPPING_CENTS, 599),  // envío fijo en EE. UU.
-  SHOP_FREE_SHIP_CENTS: num(env.SHOP_FREE_SHIP_CENTS, 3500), // envío gratis desde este subtotal
-  SHOP_MAX_QTY: num(env.SHOP_MAX_QTY, 10),
-  SHOP_PAY_LINK: env.SHOP_PAY_LINK || "https://www.paypal.com/ncp/payment/LJU8TJSM6JJEA",
   FUND_GOAL_CENTS: num(env.FUND_GOAL_CENTS, 100000), // meta pública del Fondo (barra de progreso en la portada)
 
   MAX_BILL_CENTS: num(env.MAX_BILL_CENTS, 100000), // US$1,000 por factura

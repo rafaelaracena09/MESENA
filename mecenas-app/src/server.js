@@ -13,7 +13,6 @@ const db = require("./db");
 const { quote, METHODS } = require("./fees");
 const paypal = require("./paypal");
 const pool = require("./pool");
-const shop = require("./shop");
 if (C.DONATION_BTC_ADDRESS) C.DONATION_LINKS["Bitcoin (BTC)"] = "bitcoin:" + C.DONATION_BTC_ADDRESS;
 if (C.DONATION_ETH_ADDRESS) C.DONATION_LINKS["Ethereum (ETH)"] = "ethereum:" + C.DONATION_ETH_ADDRESS;
 
@@ -492,7 +491,7 @@ app.get("/api/admin/users", admin, (req, res) => {
 const pageUrl = () => C.PUBLIC_URL.startsWith("http://localhost") ? "https://mesena.onrender.com" : C.PUBLIC_URL;
 app.get("/robots.txt", (req, res) => res.type("text/plain").send(`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${pageUrl()}/sitemap.xml\n`));
 app.get("/sitemap.xml", (req, res) => res.type("application/xml").send(`<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${pageUrl()}/</loc></url><url><loc>${pageUrl()}/shop</loc></url><url><loc>${pageUrl()}/terms</loc></url></urlset>`));
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${pageUrl()}/</loc></url><url><loc>${pageUrl()}/terms</loc></url></urlset>`));
 app.get("/terms", (req, res) => {
   const op = C.OPERATOR_NAME.replace(/[<>&"]/g, ""), fee = Math.round(C.POOL_FEE_RATE * 100), svc = Math.round(C.FEE_RATE * 100);
   const contact = C.CONTACT_EMAIL ? `by email at <a href="mailto:${C.CONTACT_EMAIL.replace(/[<>"]/g, "")}">${C.CONTACT_EMAIL.replace(/[<>"]/g, "")}</a>` : "through the support contact shown in the app";
@@ -509,11 +508,6 @@ app.get("/terms", (req, res) => {
 <h2>Beta</h2><p>Mecenas is in beta. Features may change and the service may be interrupted. Use is at your own risk, to the extent permitted by law.</p>
 </main></body></html>`);
 });
-
-// ---------- tienda (Mecenas Shop)
-shop.seed();
-shop.mount(app, { fail, me, admin, upload, sendFile });
-app.get(["/shop", "/shop/*rest"], (req, res) => { res.setHeader("Cache-Control", "no-cache"); res.sendFile(path.join(__dirname, "..", "public", "shop.html")); });
 
 app.use("/api", (req, res) => fail(res, "not_found", 404));
 app.use((req, res) => { res.setHeader("Cache-Control", "no-cache"); res.sendFile(path.join(__dirname, "..", "public", "index.html")); });
