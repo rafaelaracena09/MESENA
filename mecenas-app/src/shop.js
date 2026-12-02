@@ -63,7 +63,7 @@ CREATE INDEX IF NOT EXISTS shop_orders_user ON shop_orders(user_id);
 const US_STATES = ["AL","AK","AZ","AR","CA","CO","CT","DE","DC","FL","GA","HI","ID","IL","IN","IA","KS","KY","LA","ME","MD","MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ","NM","NY","NC","ND","OH","OK","OR","PA","RI","SC","SD","TN","TX","UT","VT","VA","WA","WV","WI","WY","PR"];
 const STATUSES = ["pending_payment", "paid", "shipped", "delivered", "cancelled", "refunded"];
 const NEXT = { pending_payment: ["paid", "cancelled"], paid: ["shipped", "refunded"], shipped: ["delivered", "refunded"], delivered: ["refunded"], cancelled: [], refunded: [] };
-const CATALOG_FILE = path.join(__dirname, "catalog.json");
+const CATALOG_FILE = path.join(__dirname, "..", "data", "catalog.json");
 
 let CATEGORIES = [];
 function loadCatalog() {
