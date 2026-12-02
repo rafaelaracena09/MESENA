@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<title>Mecenas Shop — Everyday essentials, delivered in the US</title>
+<meta name="description" content="Everyday essentials shipped in the US: pantry, home, personal care, pets and gadgets. Fair prices, free shipping from US$35, secure checkout with PayPal or card.">
+<meta property="og:title" content="Mecenas Shop — Everyday essentials, delivered">
+<meta property="og:description" content="Pantry, home, personal care, pets and gadgets shipped in the US. Free shipping from US$35.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="/icon-512.png">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/base.css?v=1">
+<link rel="stylesheet" href="/shop.css?v=4">
+</head>
+<body class="shopbody">
+<a class="skip" href="#main" data-t="skip">Skip to products</a>
+<header class="shtop">
+  <a class="shbrand" href="/" data-nav><svg width="32" height="32" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#111"/><path d="M18 34l9 9 19-21" fill="none" stroke="#ffe600" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg><b>Mecenas <span>Shop</span></b></a>
+  <nav class="shnav">
+    <a href="/orders" class="lnk" data-nav data-t="myOrders">My orders</a>
+    <a href="/admin" class="lnk" data-nav id="adminLink" hidden data-t="admin">Admin</a>
+    <button class="lnk" id="langBtn" type="button" aria-label="Español / English">ES</button>
+    <button class="cartbtn" id="cartBtn" type="button" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11h11l2-8H6.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="9" cy="20" r="1.6" fill="currentColor"/><circle cx="17" cy="20" r="1.6" fill="currentColor"/></svg><span data-t="cart">Cart</span><b id="cartCount">0</b></button>
+  </nav>
+</header>
+
+<main id="main">
+  <!-- catálogo -->
+  <section id="vShop" class="sv">
+    <div class="shhero">
+      <div>
+        <p class="sheyebrow" data-t="eyebrow">Everyday essentials · Shipped in the US</p>
+        <h1 data-t="heroTitle">Everyday essentials, delivered.</h1>
+        <p class="shlead" id="heroLead"></p>
+      </div>
+    </div>
+    <div class="perks" id="perks"></div>
+    <div class="shchips" id="chips" role="tablist" aria-label="Categories"></div>
+    <div class="grid" id="grid" aria-live="polite"></div>
+    <p class="shempty" id="gridEmpty" hidden data-t="noProducts">No products in this category yet.</p>
+  </section>
+
+  <!-- detalle de producto -->
+  <section id="vProduct" class="sv" hidden></section>
+
+  <!-- pedido -->
+  <section id="vOrder" class="sv narrow" hidden></section>
+
+  <!-- mis pedidos -->
+  <section id="vOrders" class="sv narrow" hidden></section>
+
+  <!-- administración -->
+  <section id="vAdmin" class="sv" hidden></section>
+</main>
+
+<footer class="shfoot">
+  <p id="footText"></p>
+  <p><a href="/terms" class="lnk" data-t="terms">Terms, shipping and returns</a></p>
+</footer>
+
+<!-- carrito y pago -->
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drTitle" hidden>
+  <div class="drhead"><h2 id="drTitle" data-t="cart">Cart</h2><button class="x" id="drClose" type="button" aria-label="Close">×</button></div>
+  <div class="drbody" id="drBody"></div>
+</aside>
+
+<div class="shtoast" id="toast" role="status" aria-live="polite"></div>
+<script src="/shop.js?v=3"></script>
+</body>
+</html>

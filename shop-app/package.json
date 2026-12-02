@@ -1,0 +1,20 @@
+{
+  "name": "mecenas-shop",
+  "version": "1.0.0",
+  "description": "Mecenas Shop: everyday essentials store for the US (independent from the Mecenas app)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node scripts/e2e.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "cookie-session": "^2.1.1",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "multer": "^2.5.0"
+  },
+  "engines": { "node": ">=20" }
+}
