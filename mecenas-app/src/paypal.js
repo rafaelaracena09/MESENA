@@ -93,4 +93,33 @@ async function verifyWebhook(headers, event) {
   return d.verification_status === "SUCCESS";
 }
 
-module.exports = { createOrder, captureOrder, verifyWebhook };
+/** Orden de la tienda: productos físicos con envío a la dirección que dio el cliente. */
+async function createShopOrder(order) {
+  if (C.PAYPAL_MODE === "mock") {
+    const id = "MOCK-" + crypto.randomBytes(6).toString("hex").toUpperCase();
+    mockOrders.set(id, { amount: cents(order.total_cents), shopOrderId: order.id });
+    return { id };
+  }
+  const money = (c) => ({ currency_code: "USD", value: cents(c) });
+  return api("POST", "/v2/checkout/orders", {
+    intent: "CAPTURE",
+    purchase_units: [{
+      reference_id: order.code,
+      custom_id: "shop:" + order.id,
+      description: `Mecenas Shop order ${order.code}`,
+      amount: {
+        currency_code: "USD",
+        value: cents(order.total_cents),
+        breakdown: { item_total: money(order.subtotal_cents), shipping: money(order.shipping_cents) },
+      },
+      items: order.items.map((i) => ({ name: i.name.slice(0, 127), sku: i.slug, quantity: String(i.qty), category: "PHYSICAL_GOODS", unit_amount: money(i.price_cents) })),
+      shipping: {
+        name: { full_name: order.name.slice(0, 300) },
+        address: { address_line_1: order.address1, address_line_2: order.address2 || undefined, admin_area_2: order.city, admin_area_1: order.state, postal_code: order.zip, country_code: "US" },
+      },
+    }],
+    application_context: { brand_name: "Mecenas Shop", shipping_preference: "SET_PROVIDED_ADDRESS", user_action: "PAY_NOW" },
+  }, { "PayPal-Request-Id": "shop-" + order.id });
+}
+
+module.exports = { createOrder, createShopOrder, captureOrder, verifyWebhook };
